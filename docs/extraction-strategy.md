@@ -1,7 +1,7 @@
 ---
 version: 0.1.0
 createdAt: 2026-03-31
-updatedAt: 2026-03-31
+updatedAt: 2026-03-31T15:30
 ---
 
 # Data Extraction Strategy
@@ -146,6 +146,8 @@ else:
 - User revisits page after already solving: `checkAlreadySolved` finds `completionFraction === 1` and `firstSolve > 0` with matching `printDate`; sends as re-submit (background deduplicates)
 - Multiple localStorage keys (numeric + ANON): numeric key preferred; ANON only used if no numeric key exists and its `printDate` matches
 - Timing race on solve: congrats modal fires before localStorage updates; polling waits up to 2 seconds
-- NYT bug on old puzzles: `firstSolve` is 0; fall back to modal text, then manual entry
+- NYT bug on old puzzles: `firstSolve` is undefined/0; fall back to modal text, then manual entry
 - User not logged into NYT: no numeric key; ANON used only if `printDate` matches
 - Deduplication: `unique(user_id, game, puzzle_id)` at DB level; background uses `ignoreDuplicates: true`
+- Stale localStorage after viewing another puzzle: the numeric key only holds one puzzle's state at a time. If the user views puzzle A, then navigates to already-solved puzzle B, the key still holds puzzle A's `printDate`. `checkAlreadySolved` correctly rejects it. The solve is only re-captured if NYT re-fires the congrats modal (which it currently does on "View solved puzzle"), at which point localStorage has been updated. Low risk — the solve was already recorded on first completion.
+- Aids lost on repeat visit: `checked[]` and `revealed[]` arrays are empty when returning to an already-solved puzzle (they track the active session, not historical state). `firstSolveUsedAid: boolean` persists but only indicates *some* aid was used, not which one. Aids are captured correctly on first solve; repeat visits may record `aidsUsed: []`.
