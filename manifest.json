@@ -1,0 +1,37 @@
+{
+	"manifest_version": 3,
+	"name": "Puzzle Scoreboard",
+	"version": "1.0.0",
+	"description": "Track puzzle solve times across leagues",
+	"permissions": ["identity", "storage"],
+	"host_permissions": ["https://www.nytimes.com/crosswords/*"],
+	"background": {
+		"service_worker": "src/background/background.ts",
+		"type": "module"
+	},
+	"content_scripts": [
+		{
+			"matches": ["https://www.nytimes.com/crosswords/game/mini*"],
+			"js": ["src/content/index.ts"],
+			"run_at": "document_idle"
+		}
+	],
+	"action": {
+		"default_popup": "src/popup/popup.html",
+		"default_icon": {
+			"16": "icons/icon-16.png",
+			"48": "icons/icon-48.png",
+			"128": "icons/icon-128.png"
+		}
+	},
+	"icons": {
+		"16": "icons/icon-16.png",
+		"48": "icons/icon-48.png",
+		"128": "icons/icon-128.png"
+	},
+	"oauth2": {
+		"client_id": "658594148150-s1gof4dipaj938htgm5rmqp40bo3seag.apps.googleusercontent.com",
+		"scopes": ["openid", "email", "profile"]
+	},
+	"key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArW98f3S7hfx/xa0TrPZ5XQP2Nl65O6HTIpvF09oETgWdxsJHXcczMvQNe8HZFI8+8EExDs4ZJOZnfQk42OoAE3mfIAWtKw76eUbNn0xIjZ765DtzNbV/uFNXlpW64oFQHHwTZTUYr8D8RXeT/HJlD6U0V9kLWBa1kmEHMgY9Ry5gqB3edhp5ucD1/qGhk21vL0RKNLyQ/jls4wGR3rZI+tryvQZnkoADd7fdPcinanBCOBShGgt/oeih2RM04UWkrYrC6hh6b5n6L5zGShEI1tO9aIrPAZm4lNkLI9ZjfQxld+CsF+IVhiD7YsTRjfxGcRNQNCWP76VAif+oMC/g/wIDAQAB"
+}

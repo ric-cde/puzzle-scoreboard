@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Puzzle Scoreboard</title>
+	<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+	<div id="app">
+		<!-- Loading -->
+		<div id="view-loading" class="view">
+			<p class="loading-text">Loading...</p>
+		</div>
+
+		<!-- Sign In -->
+		<div id="view-sign-in" class="view hidden">
+			<div class="centered">
+				<h1>Puzzle Scoreboard</h1>
+				<p>Track puzzle times with your friends</p>
+				<button id="btn-sign-in" class="btn btn-primary">Sign in with Google</button>
+			</div>
+		</div>
+
+		<!-- No League -->
+		<div id="view-no-league" class="view hidden">
+			<div class="header">
+				<h1>Puzzle Scoreboard</h1>
+				<button id="btn-sign-out-1" class="btn-link">Sign out</button>
+			</div>
+			<div class="section">
+				<h2>Create a League</h2>
+				<div class="form-row">
+					<input type="text" id="input-league-name" placeholder="League name" maxlength="50">
+					<button id="btn-create-league" class="btn btn-primary">Create</button>
+				</div>
+				<p id="create-error" class="error hidden"></p>
+			</div>
+			<div class="section">
+				<h2>Join a League</h2>
+				<div class="form-row">
+					<input type="text" id="input-invite-code" placeholder="Invite code">
+					<button id="btn-join-league" class="btn btn-primary">Join</button>
+				</div>
+				<p id="join-error" class="error hidden"></p>
+			</div>
+		</div>
+
+		<!-- Scores -->
+		<div id="view-scores" class="view hidden">
+			<div class="header">
+				<h1>Puzzle Scoreboard</h1>
+				<button id="btn-sign-out-2" class="btn-link">Sign out</button>
+			</div>
+			<div id="leagues-container"></div>
+			<div class="section">
+				<h2>Add another league</h2>
+				<div class="form-row">
+					<input type="text" id="input-league-name-2" placeholder="League name" maxlength="50">
+					<button id="btn-create-league-2" class="btn btn-primary">Create</button>
+				</div>
+				<div class="form-row">
+					<input type="text" id="input-invite-code-2" placeholder="Invite code">
+					<button id="btn-join-league-2" class="btn btn-primary">Join</button>
+				</div>
+				<p id="scores-error" class="error hidden"></p>
+			</div>
+		</div>
+	</div>
+	<script type="module" src="popup.ts"></script>
+</body>
+</html>

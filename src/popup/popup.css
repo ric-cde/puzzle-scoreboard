@@ -1,0 +1,297 @@
+* {
+	margin: 0;
+	padding: 0;
+	box-sizing: border-box;
+}
+
+body {
+	width: 380px;
+	min-height: 500px;
+	font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+	font-size: 14px;
+	color: #1a1a2e;
+	background: #fafafa;
+}
+
+#app {
+	padding: 16px;
+}
+
+.view {
+	display: block;
+}
+
+.hidden {
+	display: none !important;
+}
+
+/* Header */
+.header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin-bottom: 16px;
+}
+
+.header h1 {
+	font-size: 18px;
+	font-weight: 700;
+}
+
+/* Centered (sign-in) */
+.centered {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	min-height: 400px;
+	text-align: center;
+	gap: 12px;
+}
+
+.centered h1 {
+	font-size: 22px;
+}
+
+.centered p {
+	color: #666;
+	margin-bottom: 8px;
+}
+
+/* Sections */
+.section {
+	margin-bottom: 20px;
+}
+
+.section h2 {
+	font-size: 14px;
+	font-weight: 600;
+	margin-bottom: 8px;
+	color: #333;
+}
+
+/* Forms */
+.form-row {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+input[type="text"] {
+	flex: 1;
+	padding: 8px 10px;
+	border: 1px solid #ddd;
+	border-radius: 6px;
+	font-size: 14px;
+}
+
+input[type="text"]:focus {
+	outline: none;
+	border-color: #4a6cf7;
+}
+
+/* Buttons */
+.btn {
+	padding: 8px 16px;
+	border: none;
+	border-radius: 6px;
+	font-size: 14px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.btn-primary {
+	background: #4a6cf7;
+	color: #fff;
+}
+
+.btn-primary:hover {
+	background: #3a5ce5;
+}
+
+.btn-danger {
+	background: #e74c3c;
+	color: #fff;
+}
+
+.btn-danger:hover {
+	background: #c0392b;
+}
+
+.btn-link {
+	background: none;
+	border: none;
+	color: #4a6cf7;
+	cursor: pointer;
+	font-size: 13px;
+}
+
+.btn-link:hover {
+	text-decoration: underline;
+}
+
+.btn-small {
+	padding: 4px 10px;
+	font-size: 12px;
+}
+
+/* Errors */
+.error {
+	color: #e74c3c;
+	font-size: 12px;
+	margin-top: 4px;
+}
+
+/* Loading */
+.loading-text {
+	text-align: center;
+	color: #999;
+	padding-top: 200px;
+}
+
+/* League card */
+.league-card {
+	background: #fff;
+	border: 1px solid #e8e8e8;
+	border-radius: 8px;
+	padding: 14px;
+	margin-bottom: 16px;
+}
+
+.league-card h3 {
+	font-size: 16px;
+	font-weight: 600;
+	margin-bottom: 10px;
+}
+
+/* Date picker */
+.date-nav {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+
+.date-nav button {
+	background: none;
+	border: 1px solid #ddd;
+	border-radius: 4px;
+	padding: 2px 8px;
+	cursor: pointer;
+	font-size: 16px;
+}
+
+.date-nav .date-label {
+	font-size: 13px;
+	color: #555;
+	min-width: 100px;
+	text-align: center;
+}
+
+input[type="date"] {
+	padding: 4px 8px;
+	border: 1px solid #ddd;
+	border-radius: 4px;
+	font-size: 13px;
+}
+
+/* Score table */
+.score-table {
+	width: 100%;
+	border-collapse: collapse;
+	margin-bottom: 10px;
+}
+
+.score-table th,
+.score-table td {
+	padding: 6px 8px;
+	text-align: left;
+	border-bottom: 1px solid #f0f0f0;
+}
+
+.score-table th {
+	font-size: 11px;
+	text-transform: uppercase;
+	color: #888;
+	font-weight: 600;
+}
+
+.score-table td {
+	font-size: 13px;
+}
+
+.score-table .time {
+	font-variant-numeric: tabular-nums;
+	font-weight: 500;
+}
+
+.score-table .aid {
+	color: #e67e22;
+	font-size: 11px;
+}
+
+.score-table .not-solved {
+	color: #bbb;
+	font-style: italic;
+}
+
+/* Invite section */
+.invite-section {
+	background: #f5f7ff;
+	border-radius: 6px;
+	padding: 10px;
+	margin-top: 10px;
+}
+
+.invite-section .invite-code {
+	font-family: monospace;
+	font-size: 16px;
+	font-weight: 600;
+	letter-spacing: 1px;
+	user-select: all;
+}
+
+.invite-section p {
+	font-size: 12px;
+	color: #666;
+	margin-top: 4px;
+}
+
+/* League management */
+.league-actions {
+	display: flex;
+	gap: 8px;
+	margin-top: 10px;
+	flex-wrap: wrap;
+}
+
+/* Recent days */
+.recent-days {
+	margin-top: 10px;
+}
+
+.recent-days h4 {
+	font-size: 12px;
+	font-weight: 600;
+	color: #888;
+	text-transform: uppercase;
+	margin-bottom: 6px;
+}
+
+.recent-days table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+
+.recent-days th,
+.recent-days td {
+	padding: 4px 6px;
+	text-align: left;
+	border-bottom: 1px solid #f0f0f0;
+}
+
+.recent-days th {
+	color: #888;
+	font-weight: 600;
+}
