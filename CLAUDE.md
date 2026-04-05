@@ -1,7 +1,8 @@
 ---
 version: 0.1.0
 createdAt: 2026-03-31
-updatedAt: 2026-03-31
+updatedAt: 2026-04-02
+
 ---
 
 # CLAUDE.md
@@ -35,6 +36,8 @@ Chrome extension (Manifest V3) that tracks puzzle solve times across leagues. Us
 - Destructure imports when possible (`import { foo } from 'bar'`)
 - Typecheck after making a series of code changes
 - When referencing steps in `project-plan.md`, use the phase number/letter plus a step letter or number (e.g. "Phase 4 step 3", "Phase 7b item 2"). If a step is inserted later and would disrupt existing numbering, use a subletter (e.g. "4a", "B2") rather than renumbering everything
+- When refactoring code to fix a bug, add a brief inline comment explaining *why* the code is written that way, so it isn't accidentally reverted later
+- When documenting a feature that is planned but not yet implemented, flag it with **(TBD)** so it's clearly distinguishable from current behaviour
 
 ## Key Design Decisions
 

@@ -9,6 +9,7 @@ export async function bufferSolve(data: SolveData): Promise<void> {
 	buffer.push(data);
 	await chrome.storage.local.set({ [STORAGE_KEYS.SOLVE_BUFFER]: buffer });
 	console.log('[PSL] Solve buffered:', data.puzzleId);
+	await updateBadge(buffer.length);
 }
 
 export async function getBufferedSolves(): Promise<SolveData[]> {
@@ -52,4 +53,14 @@ export async function flushSolveBuffer(): Promise<void> {
 
 	await chrome.storage.local.set({ [STORAGE_KEYS.SOLVE_BUFFER]: remaining });
 	console.log(`[PSL] Buffer flushed: ${buffer.length - remaining.length} inserted, ${remaining.length} remaining`);
+	await updateBadge(remaining.length);
+}
+
+/** Update the extension action badge to reflect the number of unsynced buffered solves. */
+export async function updateBadge(count?: number): Promise<void> {
+	const n = count ?? (await getBufferedSolves()).length;
+	chrome.action.setBadgeText({ text: n > 0 ? String(n) : '' });
+	if (n > 0) {
+		chrome.action.setBadgeBackgroundColor({ color: '#4a6cf7' });
+	}
 }

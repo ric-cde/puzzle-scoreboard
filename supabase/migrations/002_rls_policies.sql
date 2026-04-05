@@ -76,10 +76,17 @@ create policy "Users can create leagues"
 	on leagues for insert
 	with check (auth.uid() = owner_id);
 
--- leagues: visible to members only
+-- leagues: visible to members and owner.
+-- The owner policy is needed because PostgREST wraps INSERT ... RETURNING in
+-- a CTE whose outer SELECT checks the SELECT policy. Without it, creating a
+-- league fails before the owner is added to league_members. (See #7289.)
 create policy "Members can view their leagues"
 	on leagues for select
 	using (is_league_member(id));
+
+create policy "Owners can view own leagues"
+	on leagues for select
+	using (auth.uid() = owner_id);
 
 -- leagues: owner can update (e.g. transfer ownership, rename)
 create policy "Owners can update their leagues"
@@ -119,6 +126,12 @@ create policy "Users can join leagues"
 create policy "Members can view co-members"
 	on league_members for select
 	using (is_league_member(league_id));
+
+-- league_members: members can update their own row (e.g. setting nickname)
+create policy "Members can update own membership"
+	on league_members for update
+	using (auth.uid() = user_id)
+	with check (auth.uid() = user_id);
 
 -- league_members: member can leave, or owner can remove a member
 create policy "Members can leave or owners can remove"

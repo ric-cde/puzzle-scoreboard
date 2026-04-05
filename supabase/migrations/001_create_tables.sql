@@ -33,8 +33,10 @@ create table league_games (
 create table league_members (
 	league_id uuid references leagues(id) on delete cascade not null,
 	user_id uuid references auth.users(id) not null,
+	nickname text,
 	joined_at timestamptz not null default now(),
-	primary key (league_id, user_id)
+	primary key (league_id, user_id),
+	constraint chk_nickname_length check (nickname is null or (length(trim(nickname)) >= 1 and length(nickname) <= 30))
 );
 
 create table user_games (

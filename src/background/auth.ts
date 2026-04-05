@@ -95,6 +95,22 @@ export async function getAuthStatus(): Promise<{ signedIn: boolean; user?: { id:
 		return { signedIn: false };
 	}
 
+	// Refresh expired tokens (see getCurrentUserId for rationale)
+	const expiresAt = (session.expires_at ?? 0) * 1000;
+	if (Date.now() >= expiresAt - 60_000) {
+		const { data, error } = await supabase.auth.refreshSession();
+		if (error || !data.session) return { signedIn: false };
+		const user = data.session.user;
+		return {
+			signedIn: true,
+			user: {
+				id: user.id,
+				email: user.email ?? '',
+				display_name: user.user_metadata?.full_name ?? user.email ?? '',
+			},
+		};
+	}
+
 	return {
 		signedIn: true,
 		user: {
@@ -108,5 +124,17 @@ export async function getAuthStatus(): Promise<{ signedIn: boolean; user?: { id:
 export async function getCurrentUserId(): Promise<string | null> {
 	const supabase = getSupabaseClient();
 	const { data: { session } } = await supabase.auth.getSession();
-	return session?.user?.id ?? null;
+	if (!session) return null;
+
+	// MV3 service workers lose the auto-refresh timer when they go idle.
+	// getSession() returns the cached session even if the JWT is expired,
+	// so we must refresh proactively before making authenticated API calls.
+	const expiresAt = (session.expires_at ?? 0) * 1000;
+	if (Date.now() >= expiresAt - 60_000) {
+		const { data, error } = await supabase.auth.refreshSession();
+		if (error || !data.session) return null;
+		return data.session.user.id;
+	}
+
+	return session.user.id;
 }

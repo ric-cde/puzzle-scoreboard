@@ -1,7 +1,7 @@
 ---
 version: 0.1.0
 createdAt: 2026-03-31
-updatedAt: 2026-03-31T15:30
+updatedAt: 2026-04-03
 ---
 
 # Data Extraction Strategy
@@ -120,7 +120,10 @@ else:
     use firstSolve → done (fast path)
 4. else poll every 100ms for up to 2 seconds:
     (localStorage may update after the modal fires due to a timing race)
-    if state becomes solved → use firstSolve → done
+    poll requires BOTH completionFraction === 1 AND firstSolve > 0
+    (NYT may write completionFraction before firstSolve — waiting for both
+     ensures we use the primary source instead of falling through to modal text)
+    if state becomes fully solved → use firstSolve → done
 5. if poll times out but modal fallback time > 0:
     use modal time with state's puzzle identity → done
 6. if firstSolve is 0 and modal time is also 0 (NYT bug on old puzzles):
@@ -145,7 +148,7 @@ else:
 
 - User revisits page after already solving: `checkAlreadySolved` finds `completionFraction === 1` and `firstSolve > 0` with matching `printDate`; sends as re-submit (background deduplicates)
 - Multiple localStorage keys (numeric + ANON): numeric key preferred; ANON only used if no numeric key exists and its `printDate` matches
-- Timing race on solve: congrats modal fires before localStorage updates; polling waits up to 2 seconds
+- Timing race on solve: congrats modal fires before localStorage updates; polling waits up to 2 seconds. Observed during Phase 8 testing: `completionFraction` can be set to 1 before `firstSolve` is written (firstSolve was undefined after 1ms, but present in final localStorage state). Polling now requires both fields before returning.
 - NYT bug on old puzzles: `firstSolve` is undefined/0; fall back to modal text, then manual entry
 - User not logged into NYT: no numeric key; ANON used only if `printDate` matches
 - Deduplication: `unique(user_id, game, puzzle_id)` at DB level; background uses `ignoreDuplicates: true`

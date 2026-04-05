@@ -1,5 +1,6 @@
 import { validateSolveData } from '@shared/validation';
 import type { SolveData } from '@shared/types';
+import { STORAGE_KEYS } from '@shared/constants';
 import { getExtractorForUrl } from './games/index';
 import { showManualEntryPrompt } from './manual-entry';
 import { info, warn } from './log';
@@ -14,6 +15,12 @@ function sendSolve(data: SolveData): void {
 	chrome.runtime.sendMessage({ type: 'solve-detected', data });
 }
 
+/** Store the current puzzle's date so the popup can default to it. */
+function storePuzzleDate(date: string): void {
+	chrome.storage.local.set({ [STORAGE_KEYS.CURRENT_PUZZLE_DATE]: date });
+}
+
+
 function main(): void {
 	info('Content script loaded');
 
@@ -26,10 +33,34 @@ function main(): void {
 	// Auto-subscribe to this game on page load
 	chrome.runtime.sendMessage({ type: 'subscribe-game', game: extractor.game });
 
-	// Check if already solved on page load
+	// Store the puzzle date for the popup and check NYT login status
+	if (extractor.getPuzzleDateForPage) {
+		const puzzleDate = extractor.getPuzzleDateForPage();
+		if (puzzleDate) {
+			storePuzzleDate(puzzleDate);
+		}
+	}
+	// Check if already solved on page load.
+	// NYT loads game state asynchronously, so localStorage may not be
+	// populated yet on initial navigation. Poll for up to 5s if needed.
 	const existingSolve = extractor.checkAlreadySolved();
 	if (existingSolve) {
 		sendSolve(existingSolve);
+	} else {
+		const POLL_INTERVAL = 500;
+		const MAX_POLL = 5000;
+		const pollStart = Date.now();
+		const pollTimer = setInterval(() => {
+			const solve = extractor.checkAlreadySolved();
+			if (solve) {
+				clearInterval(pollTimer);
+				info('checkAlreadySolved: found solve after', Date.now() - pollStart, 'ms');
+				storePuzzleDate(solve.printDate);
+				sendSolve(solve);
+			} else if (Date.now() - pollStart >= MAX_POLL) {
+				clearInterval(pollTimer);
+			}
+		}, POLL_INTERVAL);
 	}
 
 	// Observe for new completions
@@ -43,6 +74,8 @@ function main(): void {
 			});
 			return;
 		}
+		// Store the puzzle date whenever a solve is detected
+		storePuzzleDate(data.printDate);
 		sendSolve(data);
 	});
 }
