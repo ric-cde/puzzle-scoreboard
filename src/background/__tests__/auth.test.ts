@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mockSignInWithIdToken = vi.fn();
 const mockSignOut = vi.fn();
 const mockGetSession = vi.fn();
+const mockRefreshSession = vi.fn();
 
 vi.mock('../supabase', () => ({
 	getSupabaseClient: vi.fn(() => ({
@@ -11,6 +12,7 @@ vi.mock('../supabase', () => ({
 			signInWithIdToken: mockSignInWithIdToken,
 			signOut: mockSignOut,
 			getSession: mockGetSession,
+			refreshSession: mockRefreshSession,
 		},
 	})),
 }));
@@ -83,10 +85,11 @@ describe('auth', () => {
 			expect(result.signedIn).toBe(false);
 		});
 
-		it('returns user info when session exists', async () => {
+		it('returns user info when session is valid', async () => {
 			mockGetSession.mockResolvedValue({
 				data: {
 					session: {
+						expires_at: Math.floor(Date.now() / 1000) + 3600,
 						user: {
 							id: 'user-1',
 							email: 'test@example.com',
@@ -100,6 +103,52 @@ describe('auth', () => {
 			expect(result.signedIn).toBe(true);
 			expect(result.user?.id).toBe('user-1');
 		});
+
+		it('refreshes expired session and returns user info', async () => {
+			mockGetSession.mockResolvedValue({
+				data: {
+					session: {
+						expires_at: Math.floor(Date.now() / 1000) - 60,
+						user: { id: 'user-1' },
+					},
+				},
+			});
+			mockRefreshSession.mockResolvedValue({
+				data: {
+					session: {
+						user: {
+							id: 'user-1',
+							email: 'refreshed@example.com',
+							user_metadata: { full_name: 'Refreshed User' },
+						},
+					},
+				},
+				error: null,
+			});
+
+			const result = await getAuthStatus();
+			expect(result.signedIn).toBe(true);
+			expect(result.user?.email).toBe('refreshed@example.com');
+			expect(mockRefreshSession).toHaveBeenCalled();
+		});
+
+		it('returns signedIn: false when refresh fails', async () => {
+			mockGetSession.mockResolvedValue({
+				data: {
+					session: {
+						expires_at: Math.floor(Date.now() / 1000) - 60,
+						user: { id: 'user-1' },
+					},
+				},
+			});
+			mockRefreshSession.mockResolvedValue({
+				data: { session: null },
+				error: { message: 'Refresh token expired' },
+			});
+
+			const result = await getAuthStatus();
+			expect(result.signedIn).toBe(false);
+		});
 	});
 
 	describe('getCurrentUserId', () => {
@@ -111,14 +160,54 @@ describe('auth', () => {
 			expect(await getCurrentUserId()).toBeNull();
 		});
 
-		it('returns user id when session exists', async () => {
+		it('returns user id when session is valid', async () => {
 			mockGetSession.mockResolvedValue({
 				data: {
-					session: { user: { id: 'user-1' } },
+					session: {
+						expires_at: Math.floor(Date.now() / 1000) + 3600,
+						user: { id: 'user-1' },
+					},
 				},
 			});
 
 			expect(await getCurrentUserId()).toBe('user-1');
+		});
+
+		it('refreshes expired session and returns user id', async () => {
+			mockGetSession.mockResolvedValue({
+				data: {
+					session: {
+						expires_at: Math.floor(Date.now() / 1000) - 60,
+						user: { id: 'user-1' },
+					},
+				},
+			});
+			mockRefreshSession.mockResolvedValue({
+				data: {
+					session: { user: { id: 'user-1' } },
+				},
+				error: null,
+			});
+
+			expect(await getCurrentUserId()).toBe('user-1');
+			expect(mockRefreshSession).toHaveBeenCalled();
+		});
+
+		it('returns null when refresh fails', async () => {
+			mockGetSession.mockResolvedValue({
+				data: {
+					session: {
+						expires_at: Math.floor(Date.now() / 1000) - 60,
+						user: { id: 'user-1' },
+					},
+				},
+			});
+			mockRefreshSession.mockResolvedValue({
+				data: { session: null },
+				error: { message: 'Refresh failed' },
+			});
+
+			expect(await getCurrentUserId()).toBeNull();
 		});
 	});
 });

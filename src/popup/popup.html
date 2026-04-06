@@ -19,15 +19,53 @@
 				<h1>Puzzle Scoreboard</h1>
 				<p>Track puzzle times with your friends</p>
 				<button id="btn-sign-in" class="btn btn-primary">Sign in with Google</button>
+				<p id="buffered-message" class="buffered-message hidden"></p>
+			</div>
+		</div>
+
+		<!-- Nickname Prompt (first-time sign-in) -->
+		<div id="view-nickname" class="view hidden">
+			<div class="centered">
+				<h1>Welcome!</h1>
+				<p>Choose a nickname for your scores</p>
+				<div class="form-row" style="width:100%;max-width:260px">
+					<input type="text" id="input-nickname" placeholder="Your nickname" maxlength="30">
+				</div>
+				<button id="btn-save-nickname" class="btn btn-primary">Continue</button>
+				<button id="btn-skip-nickname" class="btn-link" style="font-size:12px">Skip for now</button>
+			</div>
+		</div>
+
+		<!-- Shared signed-in chrome: header, personal score, date nav.
+		     Visible for both noLeague and scores views. -->
+		<div id="signed-in-shared" class="hidden">
+			<div class="header">
+				<h1>Puzzle Scoreboard</h1>
+				<button id="btn-sign-out" class="btn-link">Sign out</button>
+			</div>
+
+			<div class="date-nav" id="global-date-nav">
+				<button class="date-prev">&larr;</button>
+				<span class="date-label">Today</span>
+				<button class="date-next">&rarr;</button>
+				<input type="date" class="date-picker">
+				<a class="btn-link jump-today hidden" id="btn-jump-today" title="Jump to today" style="white-space:nowrap">&#x21A3; Today</a>
+			</div>
+
+			<div id="personal-score-card" class="personal-score-card hidden">
+				<div class="personal-score-today">
+					<span class="personal-score-label">Your time</span>
+					<span class="personal-score-value" id="personal-score-value">—</span>
+				</div>
+				<div class="personal-score-best">
+					<span class="personal-score-label">Best ever</span>
+					<span class="personal-score-value" id="personal-best-value">—</span>
+				</div>
 			</div>
 		</div>
 
 		<!-- No League -->
 		<div id="view-no-league" class="view hidden">
-			<div class="header">
-				<h1>Puzzle Scoreboard</h1>
-				<button id="btn-sign-out-1" class="btn-link">Sign out</button>
-			</div>
 			<div class="section">
 				<h2>Create a League</h2>
 				<div class="form-row">
@@ -48,10 +86,7 @@
 
 		<!-- Scores -->
 		<div id="view-scores" class="view hidden">
-			<div class="header">
-				<h1>Puzzle Scoreboard</h1>
-				<button id="btn-sign-out-2" class="btn-link">Sign out</button>
-			</div>
+			<h2 class="leagues-heading">Leagues</h2>
 			<div id="leagues-container"></div>
 			<div class="section">
 				<h2>Add another league</h2>

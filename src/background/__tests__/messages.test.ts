@@ -24,6 +24,21 @@ vi.mock('../auth', () => ({
 
 vi.mock('../buffer', () => ({
 	bufferSolve: vi.fn().mockResolvedValue(undefined),
+	getBufferedSolves: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock('../solve-store', () => ({
+	putFromSolveData: vi.fn().mockResolvedValue(undefined),
+	getByDate: vi.fn().mockResolvedValue(null),
+	getBest: vi.fn().mockResolvedValue(null),
+	getAll: vi.fn().mockResolvedValue([]),
+	isStale: vi.fn().mockResolvedValue(false),
+}));
+
+vi.mock('../league-cache', () => ({
+	get: vi.fn().mockResolvedValue(null),
+	merge: vi.fn().mockResolvedValue(undefined),
+	evictLeague: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { handleMessage } from '../messages';
@@ -47,6 +62,7 @@ describe('handleMessage', () => {
 				printDate: '2024-08-02',
 				solveTimeSeconds: 45,
 				aidsUsed: [],
+				metrics: {},
 				solvedAt: '2024-08-02T12:00:00Z',
 				source: 'auto',
 			},
@@ -65,6 +81,7 @@ describe('handleMessage', () => {
 				printDate: '2024-08-02',
 				solveTimeSeconds: 45,
 				aidsUsed: [],
+				metrics: {},
 				solvedAt: '2024-08-02T12:00:00Z',
 				source: 'auto',
 			},
@@ -115,27 +132,21 @@ describe('handleMessage', () => {
 	});
 
 	it('handles create-league', async () => {
-		mockRpc.mockResolvedValue({ data: 'ABCD1234', error: null });
-
-		const mockInsert = vi.fn().mockReturnValue({
+		// Pre-check: owned league count
+		mockFrom.mockReturnValue({
 			select: vi.fn().mockReturnValue({
-				single: vi.fn().mockResolvedValue({
-					data: { id: 'league-1', name: 'Test', owner_id: 'user-1', invite_code: 'ABCD1234', max_members: 30 },
-					error: null,
-				}),
+				eq: vi.fn().mockResolvedValue({ count: 0, error: null }),
 			}),
 		});
-		const mockInsert2 = vi.fn().mockResolvedValue({ error: null });
 
-		let callCount = 0;
-		mockFrom.mockImplementation(() => {
-			callCount++;
-			if (callCount === 1) return { insert: mockInsert };
-			return { insert: mockInsert2 };
+		mockRpc.mockResolvedValue({
+			data: { id: 'league-1', name: 'Test', owner_id: 'user-1', invite_code: 'ABCD1234', max_members: 30 },
+			error: null,
 		});
 
 		const result = await handleMessage({ type: 'create-league', name: 'Test' }, sender);
 		expect(result.ok).toBe(true);
+		expect(mockRpc).toHaveBeenCalledWith('create_league', { p_name: 'Test', p_game: 'nyt-mini' });
 	});
 
 	it('rejects create-league with empty name', async () => {
@@ -147,7 +158,7 @@ describe('handleMessage', () => {
 		mockRpc.mockResolvedValue({ data: 'league-1', error: null });
 
 		const mockInsert = vi.fn().mockResolvedValue({ error: null });
-		const mockSelect = vi.fn().mockReturnValue({
+		const mockLeagueSelect = vi.fn().mockReturnValue({
 			eq: vi.fn().mockReturnValue({
 				single: vi.fn().mockResolvedValue({
 					data: { id: 'league-1', name: 'Test' },
@@ -159,8 +170,16 @@ describe('handleMessage', () => {
 		let callCount = 0;
 		mockFrom.mockImplementation(() => {
 			callCount++;
-			if (callCount === 1) return { insert: mockInsert };
-			return { select: mockSelect };
+			// 1st call: joined-league count pre-check
+			if (callCount === 1) return {
+				select: vi.fn().mockReturnValue({
+					eq: vi.fn().mockResolvedValue({ count: 0, error: null }),
+				}),
+			};
+			// 2nd call: insert member
+			if (callCount === 2) return { insert: mockInsert };
+			// 3rd call: fetch league
+			return { select: mockLeagueSelect };
 		});
 
 		const result = await handleMessage({ type: 'join-league', inviteCode: 'ABCD1234' }, sender);

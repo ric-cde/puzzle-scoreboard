@@ -1,9 +1,11 @@
-import type { MessageRequest, MessageResponse } from '@shared/types';
+import type { MessageRequest, MessageResponse, Solve } from '@shared/types';
 import { validateSolveData, validateLeagueName } from '@shared/validation';
-import { GAMES } from '@shared/constants';
+import { GAMES, LEAGUE_LIMITS } from '@shared/constants';
 import { getSupabaseClient } from './supabase';
 import { signInWithGoogle, signOut, getAuthStatus, getCurrentUserId } from './auth';
 import { bufferSolve } from './buffer';
+import * as SolveStore from './solve-store';
+import * as LeagueSolveCache from './league-cache';
 
 export async function handleMessage(
 	message: MessageRequest,
@@ -36,6 +38,14 @@ export async function handleMessage(
 			return handleSubscribeGame(message);
 		case 'get-subscribed-games':
 			return handleGetSubscribedGames();
+		case 'rename-league':
+			return handleRenameLeague(message);
+		case 'set-nickname':
+			return handleSetNickname(message);
+		case 'get-personal-score':
+			return handleGetPersonalScore(message);
+		case 'get-personal-solves':
+			return handleGetPersonalSolves(message);
 		default:
 			return { ok: false, error: 'Unknown message type' };
 	}
@@ -50,6 +60,9 @@ async function handleSolveDetected(
 	const userId = await getCurrentUserId();
 	if (!userId) {
 		await bufferSolve(message.data);
+		// Open the popup so the user sees the sign-in prompt (9-S1).
+		// openPopup() is Chrome 127+; silently ignore if unavailable.
+		try { await chrome.action.openPopup(); } catch { /* not available in all contexts */ }
 		return { ok: true };
 	}
 
@@ -62,6 +75,7 @@ async function handleSolveDetected(
 			print_date: message.data.printDate,
 			solve_time_seconds: message.data.solveTimeSeconds,
 			aids_used: message.data.aidsUsed,
+			metrics: message.data.metrics ?? {},
 			source: message.data.source,
 			solved_at: message.data.solvedAt,
 		},
@@ -71,8 +85,13 @@ async function handleSolveDetected(
 	if (dbError) {
 		console.warn('[PSL] Failed to insert solve:', dbError.message);
 		await bufferSolve(message.data);
+		// Still optimistically cache locally so popup shows it (10-A2)
+		await SolveStore.putFromSolveData(message.data, userId);
 		return { ok: false, error: dbError.message };
 	}
+
+	// Optimistically append to local SolveStore for instant popup UX (10-A2)
+	await SolveStore.putFromSolveData(message.data, userId);
 
 	return { ok: true };
 }
@@ -97,21 +116,42 @@ async function handleGetScores(
 	const userId = await getCurrentUserId();
 	if (!userId) return { ok: false, error: 'Not signed in' };
 
+	// Try cache first for instant response (10-A4).
+	// Currently we use a single game per request; the popup iterates league games.
+	// For now we fetch for all league games (same as before) and cache per-league.
+	const cached = await LeagueSolveCache.get(message.leagueId, GAMES.NYT_MINI);
+	if (cached) {
+		const cachedSolves = LeagueSolveCache.filterByDate(cached, message.printDate);
+		if (cachedSolves !== null) {
+			// Serve from cache, then refresh in background
+			refreshLeagueScoresInBackground(message.leagueId, message.printDate);
+			return { ok: true, solves: cachedSolves, members: cached.members };
+		}
+	}
+
+	// Cache miss — fetch from DB
+	const result = await fetchLeagueScoresFromDb(message.leagueId, message.printDate);
+	return result;
+}
+
+/** Fetch league scores from DB and update cache. Returns MessageResponse. */
+async function fetchLeagueScoresFromDb(
+	leagueId: string,
+	printDate: string,
+): Promise<MessageResponse> {
 	const supabase = getSupabaseClient();
 
-	// Get league member IDs
 	const { data: members, error: membersError } = await supabase
 		.from('league_members')
-		.select('user_id')
-		.eq('league_id', message.leagueId);
+		.select('user_id, nickname')
+		.eq('league_id', leagueId);
 
 	if (membersError) return { ok: false, error: membersError.message };
 
-	// Get league game IDs
 	const { data: games, error: gamesError } = await supabase
 		.from('league_games')
 		.select('game')
-		.eq('league_id', message.leagueId);
+		.eq('league_id', leagueId);
 
 	if (gamesError) return { ok: false, error: gamesError.message };
 
@@ -119,7 +159,7 @@ async function handleGetScores(
 	const gameIds = games.map((g) => g.game);
 
 	if (memberIds.length === 0 || gameIds.length === 0) {
-		return { ok: true, solves: [] };
+		return { ok: true, solves: [], members: members ?? [] };
 	}
 
 	const { data: solves, error: solvesError } = await supabase
@@ -127,11 +167,30 @@ async function handleGetScores(
 		.select('*')
 		.in('user_id', memberIds)
 		.in('game', gameIds)
-		.eq('print_date', message.printDate);
+		.eq('print_date', printDate);
 
 	if (solvesError) return { ok: false, error: solvesError.message };
 
-	return { ok: true, solves: solves ?? [] };
+	// Update cache for each game (10-A4)
+	for (const game of gameIds) {
+		const gameSolves = (solves ?? []).filter((s: Solve) => s.game === game);
+		await LeagueSolveCache.merge(
+			leagueId,
+			game,
+			gameSolves,
+			members ?? [],
+			{ from: printDate, to: printDate },
+		);
+	}
+
+	return { ok: true, solves: solves ?? [], members: members ?? [] };
+}
+
+/** Background refresh: re-fetch from DB and update cache without blocking the popup. */
+function refreshLeagueScoresInBackground(leagueId: string, printDate: string): void {
+	fetchLeagueScoresFromDb(leagueId, printDate).catch((e) => {
+		console.warn('[PSL] Background league score refresh failed:', e);
+	});
 }
 
 async function handleGetLeagues(): Promise<MessageResponse> {
@@ -175,36 +234,25 @@ async function handleCreateLeague(
 
 	const supabase = getSupabaseClient();
 
-	// Generate invite code
-	const { data: codeResult, error: codeError } = await supabase.rpc('generate_invite_code');
-	if (codeError) return { ok: false, error: codeError.message };
-
-	const inviteCode = codeResult as string;
-
-	// Create league
-	const { data: league, error: leagueError } = await supabase
+	// Client-side pre-check: max owned leagues (DB also enforces this)
+	const { count: ownedCount, error: ownedError } = await supabase
 		.from('leagues')
-		.insert({
-			name: message.name,
-			owner_id: userId,
-			invite_code: inviteCode,
-		})
-		.select()
-		.single();
+		.select('*', { count: 'exact', head: true })
+		.eq('owner_id', userId);
+	if (ownedError) return { ok: false, error: ownedError.message };
+	if ((ownedCount ?? 0) >= LEAGUE_LIMITS.MAX_OWNED) {
+		return { ok: false, error: `You can own at most ${LEAGUE_LIMITS.MAX_OWNED} leagues` };
+	}
 
-	if (leagueError) return { ok: false, error: leagueError.message };
-
-	// Add owner as member
-	await supabase.from('league_members').insert({
-		league_id: league.id,
-		user_id: userId,
+	// Atomic RPC: creates league, adds owner as member, adds default game.
+	// Uses security definer to avoid the PostgREST INSERT+RETURNING RLS
+	// timing issue where the SELECT policy runs before league_members exists.
+	const { data: league, error } = await supabase.rpc('create_league', {
+		p_name: message.name,
+		p_game: GAMES.NYT_MINI,
 	});
 
-	// Add default game (nyt-mini)
-	await supabase.from('league_games').insert({
-		league_id: league.id,
-		game: GAMES.NYT_MINI,
-	});
+	if (error) return { ok: false, error: error.message };
 
 	return { ok: true, league };
 }
@@ -216,6 +264,16 @@ async function handleJoinLeague(
 	if (!userId) return { ok: false, error: 'Not signed in' };
 
 	const supabase = getSupabaseClient();
+
+	// Client-side pre-check: max joined leagues (DB also enforces this)
+	const { count: joinedCount, error: joinedCountError } = await supabase
+		.from('league_members')
+		.select('*', { count: 'exact', head: true })
+		.eq('user_id', userId);
+	if (joinedCountError) return { ok: false, error: joinedCountError.message };
+	if ((joinedCount ?? 0) >= LEAGUE_LIMITS.MAX_JOINED) {
+		return { ok: false, error: `You can join at most ${LEAGUE_LIMITS.MAX_JOINED} leagues` };
+	}
 
 	// Validate invite code and check capacity
 	const { data: leagueId, error: validateError } = await supabase.rpc(
@@ -231,7 +289,13 @@ async function handleJoinLeague(
 		user_id: userId,
 	});
 
-	if (joinError) return { ok: false, error: joinError.message };
+	if (joinError) {
+		// Duplicate primary key means user is already a member
+		if (joinError.message.includes('duplicate') || joinError.code === '23505') {
+			return { ok: false, error: 'You are already a member of this league' };
+		}
+		return { ok: false, error: joinError.message };
+	}
 
 	// Return the league
 	const { data: league, error: leagueError } = await supabase
@@ -272,6 +336,9 @@ async function handleLeaveLeague(
 
 	if (error) return { ok: false, error: error.message };
 
+	// Evict league cache since user left (10-A4)
+	await LeagueSolveCache.evictLeague(message.leagueId);
+
 	return { ok: true };
 }
 
@@ -300,6 +367,9 @@ async function handleDeleteLeague(
 		.eq('id', message.leagueId);
 
 	if (error) return { ok: false, error: error.message };
+
+	// Evict league cache since league was deleted (10-A4)
+	await LeagueSolveCache.evictLeague(message.leagueId);
 
 	return { ok: true };
 }
@@ -357,6 +427,19 @@ async function handleSubscribeGame(
 		{ onConflict: 'user_id,game', ignoreDuplicates: true },
 	);
 
+	// Auto-add this game to all of the user's leagues that don't have it yet (9-C2)
+	const { data: memberships } = await supabase
+		.from('league_members')
+		.select('league_id')
+		.eq('user_id', userId);
+
+	if (memberships && memberships.length > 0) {
+		const inserts = memberships.map((m) => ({ league_id: m.league_id, game: message.game }));
+		await supabase
+			.from('league_games')
+			.upsert(inserts, { onConflict: 'league_id,game', ignoreDuplicates: true });
+	}
+
 	return { ok: true };
 }
 
@@ -373,4 +456,106 @@ async function handleGetSubscribedGames(): Promise<MessageResponse> {
 	if (error) return { ok: false, error: error.message };
 
 	return { ok: true, games: data ?? [] };
+}
+
+async function handleRenameLeague(
+	message: Extract<MessageRequest, { type: 'rename-league' }>,
+): Promise<MessageResponse> {
+	const nameError = validateLeagueName(message.name);
+	if (nameError) return { ok: false, error: nameError };
+
+	const userId = await getCurrentUserId();
+	if (!userId) return { ok: false, error: 'Not signed in' };
+
+	const supabase = getSupabaseClient();
+
+	// RLS ensures only owner can update
+	const { error } = await supabase
+		.from('leagues')
+		.update({ name: message.name })
+		.eq('id', message.leagueId);
+
+	if (error) return { ok: false, error: error.message };
+
+	return { ok: true };
+}
+
+async function handleSetNickname(
+	message: Extract<MessageRequest, { type: 'set-nickname' }>,
+): Promise<MessageResponse> {
+	const nickname = message.nickname.trim();
+	if (nickname.length > 30) return { ok: false, error: 'Nickname must be 30 characters or less' };
+
+	const userId = await getCurrentUserId();
+	if (!userId) return { ok: false, error: 'Not signed in' };
+
+	const supabase = getSupabaseClient();
+
+	// RLS ensures users can only update their own membership row
+	const { error } = await supabase
+		.from('league_members')
+		.update({ nickname: nickname || null })
+		.eq('league_id', message.leagueId)
+		.eq('user_id', userId);
+
+	if (error) return { ok: false, error: error.message };
+
+	return { ok: true };
+}
+
+async function handleGetPersonalScore(
+	message: Extract<MessageRequest, { type: 'get-personal-score' }>,
+): Promise<MessageResponse> {
+	const userId = await getCurrentUserId();
+	if (!userId) return { ok: false, error: 'Not signed in' };
+
+	// Read from local SolveStore — zero DB calls (10-A4)
+	const [solve, best] = await Promise.all([
+		SolveStore.getByDate(message.game, message.printDate),
+		SolveStore.getBest(message.game),
+	]);
+
+	// Trigger background re-sync if store is stale
+	SolveStore.isStale().then(async (stale) => {
+		if (stale) {
+			try {
+				const supabase = getSupabaseClient();
+				const { data } = await supabase
+					.from('solves')
+					.select('*')
+					.eq('user_id', userId);
+				await SolveStore.syncFromDb(data ?? [], userId);
+			} catch (e) {
+				console.warn('[PSL] Background SolveStore re-sync failed:', e);
+			}
+		}
+	});
+
+	return {
+		ok: true,
+		personalScore: {
+			solve: solve,
+			bestTime: best?.solve_time_seconds ?? null,
+		},
+	};
+}
+
+async function handleGetPersonalSolves(
+	message: Extract<MessageRequest, { type: 'get-personal-solves' }>,
+): Promise<MessageResponse> {
+	const userId = await getCurrentUserId();
+	if (!userId) return { ok: false, error: 'Not signed in' };
+
+	// Read entirely from local SolveStore — zero DB calls (10-A5)
+	let solves = await SolveStore.getAll(message.game);
+
+	// Apply date range filter if provided
+	if (message.dateFrom) {
+		solves = solves.filter((s) => s.print_date >= message.dateFrom!);
+	}
+	if (message.dateTo) {
+		solves = solves.filter((s) => s.print_date <= message.dateTo!);
+	}
+
+	return { ok: true, solves };
 }

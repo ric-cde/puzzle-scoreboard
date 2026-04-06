@@ -138,7 +138,10 @@ export function getStateForCurrentPuzzle(): StateResult | null {
 			debug('Using numeric key', key, '— printDate', state.printDate, 'matches page');
 			return numericResult;
 		}
-		warn('Numeric key', key, 'has printDate', state.printDate, 'which does not match the current page — skipping');
+		// Expected during archive navigation — NYT loads the new puzzle's state
+		// asynchronously, so the key may briefly hold stale data from the
+		// previous page. The content script's page-load poll will retry.
+		info('Numeric key', key, 'has printDate', state.printDate, 'which does not match the current page — skipping');
 	}
 
 	// Fall back to ANON only if no numeric key was found
@@ -148,7 +151,7 @@ export function getStateForCurrentPuzzle(): StateResult | null {
 			debug('No numeric key; using ANON key', key, '— printDate', state.printDate, 'matches page');
 			return anonResult;
 		}
-		warn('ANON key', key, 'has printDate', state.printDate, 'which does not match the current page — skipping');
+		info('ANON key', key, 'has printDate', state.printDate, 'which does not match the current page — skipping');
 	}
 
 	return null;
@@ -171,7 +174,10 @@ function waitForSolvedState(
 
 	function check(): void {
 		const result = getStateForCurrentPuzzle();
-		if (result && result.state.data.completionFraction === 1) {
+		// Wait for both completionFraction AND firstSolve — NYT may write
+		// completionFraction before firstSolve, so returning early would
+		// force an unnecessary fallback to modal text parsing.
+		if (result && result.state.data.completionFraction === 1 && result.state.data.firstSolve > 0) {
 			debug('Poll: found solved state after', Date.now() - start, 'ms');
 			onResult(result);
 			return;
@@ -206,6 +212,7 @@ function stateToSolveData(state: NytMiniState): SolveData {
 		printDate: state.printDate,
 		solveTimeSeconds: state.data.firstSolve,
 		aidsUsed: deriveAidsUsed(state.data),
+		metrics: {},
 		solvedAt: state.data.firstSolveDate,
 		source: 'auto',
 	};
@@ -347,6 +354,7 @@ export function createNytMiniExtractor(): GameExtractor {
 								printDate: urlDate ?? new Date().toISOString().slice(0, 10),
 								solveTimeSeconds: 0,
 								aidsUsed: [],
+								metrics: {},
 								solvedAt: new Date().toISOString(),
 								source: 'manual',
 							});
@@ -363,5 +371,13 @@ export function createNytMiniExtractor(): GameExtractor {
 		},
 
 		parseFallbackTime,
+
+		getPuzzleDateForPage(): string | null {
+			const urlDate = getPrintDateFromUrl();
+			if (urlDate) return urlDate;
+			// Daily puzzle — return today's date
+			return formatDate(new Date());
+		},
+
 	};
 }

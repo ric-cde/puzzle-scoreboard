@@ -83,11 +83,13 @@ input[type="text"] {
 	border: 1px solid #ddd;
 	border-radius: 6px;
 	font-size: 14px;
+	transition: border-color 0.15s;
 }
 
 input[type="text"]:focus {
 	outline: none;
 	border-color: #4a6cf7;
+	box-shadow: 0 0 0 2px rgba(74, 108, 247, 0.1);
 }
 
 /* Buttons */
@@ -96,26 +98,35 @@ input[type="text"]:focus {
 	border: none;
 	border-radius: 6px;
 	font-size: 14px;
+	font-weight: 500;
 	cursor: pointer;
 	white-space: nowrap;
+	transition: background 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+
+.btn:active {
+	transform: scale(0.97);
 }
 
 .btn-primary {
 	background: #4a6cf7;
 	color: #fff;
+	box-shadow: 0 1px 2px rgba(74, 108, 247, 0.2);
 }
 
 .btn-primary:hover {
 	background: #3a5ce5;
+	box-shadow: 0 2px 4px rgba(74, 108, 247, 0.3);
 }
 
 .btn-danger {
-	background: #e74c3c;
-	color: #fff;
+	background: none;
+	color: #e74c3c;
+	border: 1px solid #e74c3c;
 }
 
 .btn-danger:hover {
-	background: #c0392b;
+	background: #fdf0ef;
 }
 
 .btn-link {
@@ -149,6 +160,40 @@ input[type="text"]:focus {
 	padding-top: 200px;
 }
 
+/* Personal score card */
+.personal-score-card {
+	display: flex;
+	gap: 12px;
+	background: #f0f4ff;
+	border: 1px solid #dde4f7;
+	border-radius: 8px;
+	padding: 12px 16px;
+	margin-bottom: 14px;
+}
+
+.personal-score-today,
+.personal-score-best {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+}
+
+.personal-score-label {
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	color: #888;
+}
+
+.personal-score-value {
+	font-size: 20px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	color: #1a1a2e;
+}
+
 /* League card */
 .league-card {
 	background: #fff;
@@ -158,10 +203,126 @@ input[type="text"]:focus {
 	margin-bottom: 16px;
 }
 
-.league-card h3 {
+/* League header with name + cog */
+.league-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin-bottom: 10px;
+	position: relative;
+}
+
+.league-header h3 {
 	font-size: 16px;
 	font-weight: 600;
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Settings cog */
+.btn-cog {
+	background: none;
+	border: none;
+	cursor: pointer;
+	font-size: 16px;
+	padding: 4px;
+	color: #999;
+	border-radius: 4px;
+	transition: color 0.15s, background 0.15s;
+	flex-shrink: 0;
+}
+
+.btn-cog:hover {
+	color: #555;
+	background: #f0f0f0;
+}
+
+/* Cog dropdown */
+.cog-dropdown {
+	position: absolute;
+	top: 100%;
+	right: 0;
+	z-index: 10;
+	background: #fff;
+	border: 1px solid #e0e0e0;
+	border-radius: 6px;
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+	min-width: 160px;
+	padding: 4px 0;
+}
+
+.cog-dropdown-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 8px 12px;
+	background: none;
+	border: none;
+	font-size: 13px;
+	color: #333;
+	cursor: pointer;
+	text-align: left;
+}
+
+.cog-dropdown-item:hover {
+	background: #f5f5f5;
+}
+
+.cog-dropdown-item .dropdown-icon {
+	width: 16px;
+	text-align: center;
+	flex-shrink: 0;
+}
+
+.cog-dropdown-item.danger {
+	color: #e74c3c;
+}
+
+.cog-dropdown-divider {
+	height: 1px;
+	background: #eee;
+	margin: 4px 0;
+}
+
+/* Inline rename input */
+.league-rename-input {
+	flex: 1;
+	font-size: 16px;
+	font-weight: 600;
+	padding: 2px 6px;
+	border: 1px solid #4a6cf7;
+	border-radius: 4px;
+	outline: none;
+	min-width: 0;
+}
+
+/* Inline nickname input */
+.nickname-input-row {
+	display: flex;
+	gap: 6px;
 	margin-bottom: 10px;
+}
+
+.nickname-input-row input {
+	flex: 1;
+	padding: 6px 8px;
+	border: 1px solid #ddd;
+	border-radius: 4px;
+	font-size: 13px;
+}
+
+.nickname-input-row input:focus {
+	outline: none;
+	border-color: #4a6cf7;
+}
+
+.nickname-input-row .btn {
+	padding: 4px 10px;
+	font-size: 12px;
 }
 
 /* Date picker */
@@ -173,19 +334,32 @@ input[type="text"]:focus {
 }
 
 .date-nav button {
-	background: none;
+	background: #fff;
 	border: 1px solid #ddd;
 	border-radius: 4px;
 	padding: 2px 8px;
 	cursor: pointer;
 	font-size: 16px;
+	transition: background 0.15s, border-color 0.15s;
+}
+
+.date-nav button:hover {
+	background: #f5f5f5;
+	border-color: #ccc;
 }
 
 .date-nav .date-label {
 	font-size: 13px;
 	color: #555;
-	min-width: 100px;
+	min-width: 80px;
 	text-align: center;
+}
+
+.date-nav .jump-today {
+	font-size: 10px;
+	margin-left: auto;
+	flex-shrink: 0;
+	cursor: pointer;
 }
 
 input[type="date"] {
@@ -193,6 +367,20 @@ input[type="date"] {
 	border: 1px solid #ddd;
 	border-radius: 4px;
 	font-size: 13px;
+}
+
+/* Date jump row (Leagues heading + Jump to today) */
+.date-jump-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin-bottom: 10px;
+}
+
+.date-jump-row .leagues-heading {
+	font-size: 14px;
+	font-weight: 600;
+	color: #333;
 }
 
 /* Score table */
@@ -226,13 +414,39 @@ input[type="date"] {
 }
 
 .score-table .aid {
-	color: #e67e22;
-	font-size: 11px;
+	font-size: 12px;
+	cursor: default;
 }
 
 .score-table .not-solved {
 	color: #bbb;
 	font-style: italic;
+}
+
+/* Aid tooltip */
+.aid-emoji {
+	position: relative;
+	cursor: default;
+}
+
+.aid-emoji .aid-tooltip {
+	display: none;
+	position: absolute;
+	bottom: 100%;
+	left: 50%;
+	transform: translateX(-50%);
+	background: #333;
+	color: #fff;
+	font-size: 11px;
+	padding: 4px 8px;
+	border-radius: 4px;
+	white-space: nowrap;
+	z-index: 5;
+	pointer-events: none;
+}
+
+.aid-emoji:hover .aid-tooltip {
+	display: block;
 }
 
 /* Invite section */
@@ -243,6 +457,12 @@ input[type="date"] {
 	margin-top: 10px;
 }
 
+.invite-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
 .invite-section .invite-code {
 	font-family: monospace;
 	font-size: 16px;
@@ -251,47 +471,50 @@ input[type="date"] {
 	user-select: all;
 }
 
+.btn-copy {
+	background: none;
+	border: 1px solid #ccc;
+	border-radius: 4px;
+	padding: 2px 6px;
+	cursor: pointer;
+	font-size: 14px;
+	color: #666;
+	line-height: 1;
+	transition: background 0.15s, border-color 0.15s;
+}
+
+.btn-copy:hover {
+	background: #eee;
+	border-color: #bbb;
+}
+
+.btn-copy.copied {
+	color: #27ae60;
+	border-color: #27ae60;
+}
+
 .invite-section p {
 	font-size: 12px;
 	color: #666;
 	margin-top: 4px;
 }
 
-/* League management */
+/* Buffered solves notice on sign-in view */
+.buffered-message {
+	font-size: 12px;
+	color: #5a4a00;
+	background: #fff8d6;
+	border: 1px solid #f0d060;
+	border-radius: 6px;
+	padding: 8px 12px;
+	text-align: center;
+	max-width: 260px;
+}
+
+/* League management (fallback, mostly replaced by cog dropdown) */
 .league-actions {
 	display: flex;
 	gap: 8px;
 	margin-top: 10px;
 	flex-wrap: wrap;
-}
-
-/* Recent days */
-.recent-days {
-	margin-top: 10px;
-}
-
-.recent-days h4 {
-	font-size: 12px;
-	font-weight: 600;
-	color: #888;
-	text-transform: uppercase;
-	margin-bottom: 6px;
-}
-
-.recent-days table {
-	width: 100%;
-	border-collapse: collapse;
-	font-size: 12px;
-}
-
-.recent-days th,
-.recent-days td {
-	padding: 4px 6px;
-	text-align: left;
-	border-bottom: 1px solid #f0f0f0;
-}
-
-.recent-days th {
-	color: #888;
-	font-weight: 600;
 }

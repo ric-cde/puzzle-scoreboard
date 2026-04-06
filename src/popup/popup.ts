@@ -1,383 +1,829 @@
-import type { MessageRequest, MessageResponse, League, Solve } from '@shared/types';
-import { formatTime } from '@shared/format';
+import type {
+	MessageRequest,
+	MessageResponse,
+	League,
+	Solve,
+} from "@shared/types"
+import { STORAGE_KEYS, AID_EMOJI_MAP, GAMES } from "@shared/constants"
+import { formatTime } from "@shared/format"
+
+// --- Inline SVG icons (Lucide) ---
+
+const ICON_COPY = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`
+
+const ICON_CHECK = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`
+
+const ICON_SETTINGS = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`
+
+// Dropdown menu icons (Lucide, 16x16)
+const ICON_PENCIL = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>`
+
+const ICON_USER = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`
+
+const ICON_TRASH = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`
+
+const ICON_LOG_OUT = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>`
 
 // --- Helpers ---
 
 function formatDateLabel(dateStr: string): string {
-	const date = new Date(dateStr + 'T00:00:00');
-	const today = new Date();
-	today.setHours(0, 0, 0, 0);
-	const diff = Math.round((today.getTime() - date.getTime()) / 86400000);
-	if (diff === 0) return 'Today';
-	if (diff === 1) return 'Yesterday';
-	return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+	const date = new Date(dateStr + "T00:00:00")
+	const today = new Date()
+	today.setHours(0, 0, 0, 0)
+	const diff = Math.round((today.getTime() - date.getTime()) / 86400000)
+	if (diff === 0) return "Today"
+	if (diff === 1) return "Yesterday"
+	return date.toLocaleDateString("en-US", {
+		weekday: "short",
+		month: "short",
+		day: "numeric",
+	})
 }
 
 function getTodayStr(): string {
-	const d = new Date();
-	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+	const d = new Date()
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 
 function addDays(dateStr: string, days: number): string {
-	const d = new Date(dateStr + 'T00:00:00');
-	d.setDate(d.getDate() + days);
-	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+	const d = new Date(dateStr + "T00:00:00")
+	d.setDate(d.getDate() + days)
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 
 async function sendMessage(msg: MessageRequest): Promise<MessageResponse> {
-	return chrome.runtime.sendMessage(msg);
+	return chrome.runtime.sendMessage(msg)
 }
 
 // --- Views ---
 
 const views = {
-	loading: document.getElementById('view-loading')!,
-	signIn: document.getElementById('view-sign-in')!,
-	noLeague: document.getElementById('view-no-league')!,
-	scores: document.getElementById('view-scores')!,
-};
+	loading: document.getElementById("view-loading")!,
+	signIn: document.getElementById("view-sign-in")!,
+	nickname: document.getElementById("view-nickname")!,
+	noLeague: document.getElementById("view-no-league")!,
+	scores: document.getElementById("view-scores")!,
+}
+
+/** Shared signed-in chrome (header, personal score, date nav).
+ *  Shown for both noLeague and scores views. */
+const signedInShared = document.getElementById("signed-in-shared")!
 
 function showView(view: keyof typeof views): void {
 	for (const [key, el] of Object.entries(views)) {
-		el.classList.toggle('hidden', key !== view);
+		el.classList.toggle("hidden", key !== view)
 	}
+	// Show shared signed-in header for the two authenticated views
+	signedInShared.classList.toggle("hidden", view !== "noLeague" && view !== "scores")
 }
 
 // --- State ---
 
-let currentUser: { id: string; email: string; display_name: string } | null = null;
-let leagues: League[] = [];
-let leagueDates: Map<string, string> = new Map(); // leagueId -> selected date
+let currentUser: { id: string; email: string; display_name: string } | null =
+	null
+let leagues: League[] = []
+let currentDate: string = getTodayStr()
+/** Track which cog dropdown is open so we can close it */
+let openDropdown: HTMLElement | null = null
+
+// --- Smart debounce for date navigation ---
+// First click fires instantly and starts a cooldown. Subsequent clicks during
+// cooldown are debounced (1 s, or 2 s if >5 rapid clicks). This avoids
+// hammering the DB when the user clicks the arrow many times quickly.
+
+let debounceTimer: ReturnType<typeof setTimeout> | null = null
+let cooldownActive = false
+let clickCount = 0
+let cooldownTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Reset (or start) the cooldown window. Each click during cooldown renews it,
+ *  so the session stays "active" until 5 s of inactivity. */
+function renewCooldown(): void {
+	if (cooldownTimer) clearTimeout(cooldownTimer)
+	cooldownActive = true
+	cooldownTimer = setTimeout(() => {
+		cooldownActive = false
+		clickCount = 0
+		cooldownTimer = null
+	}, 5000)
+}
+
+function scheduleScoreRefresh(): void {
+	if (!cooldownActive) {
+		// First click: fire immediately, start cooldown
+		doScoreRefresh()
+		clickCount = 1
+		renewCooldown()
+	} else {
+		// Subsequent clicks: debounce, escalate delay if rapid
+		clickCount++
+		renewCooldown()
+		if (debounceTimer) clearTimeout(debounceTimer)
+		const delay = clickCount > 5 ? 2000 : 1000
+		debounceTimer = setTimeout(() => {
+			doScoreRefresh()
+			debounceTimer = null
+		}, delay)
+	}
+}
+
+function doScoreRefresh(): void {
+	refreshAllLeagueScores()
+	loadPersonalScore()
+}
+
+// --- Global date nav ---
+
+const globalDateNav = document.getElementById("global-date-nav")!
+const globalDateLabel = globalDateNav.querySelector(".date-label")!
+const globalDatePicker = globalDateNav.querySelector(".date-picker") as HTMLInputElement
+const jumpTodayBtn = document.getElementById("btn-jump-today")!
+
+function updateGlobalDateDisplay(): void {
+	globalDateLabel.textContent = formatDateLabel(currentDate)
+	globalDatePicker.value = currentDate
+	jumpTodayBtn.classList.toggle("hidden", currentDate === getTodayStr())
+}
+
+function setGlobalDate(newDate: string): void {
+	if (newDate > getTodayStr()) return
+	currentDate = newDate
+	updateGlobalDateDisplay()
+	scheduleScoreRefresh()
+}
+
+globalDateNav.querySelector(".date-prev")!.addEventListener("click", () => {
+	setGlobalDate(addDays(currentDate, -1))
+})
+globalDateNav.querySelector(".date-next")!.addEventListener("click", () => {
+	setGlobalDate(addDays(currentDate, 1))
+})
+globalDatePicker.addEventListener("change", () => {
+	// Ignore incomplete dates while the user is still typing (e.g. "01/mm/yyyy")
+	if (!globalDatePicker.value || !globalDatePicker.validity.valid) return
+	setGlobalDate(globalDatePicker.value)
+})
+jumpTodayBtn.addEventListener("click", () => {
+	setGlobalDate(getTodayStr())
+})
+
+// Close cog dropdown on outside click
+document.addEventListener("click", (e) => {
+	if (openDropdown && !(e.target as HTMLElement).closest(".league-header")) {
+		openDropdown.remove()
+		openDropdown = null
+	}
+})
 
 // --- Init ---
 
 async function init(): Promise<void> {
-	showView('loading');
+	showView("loading")
 
-	const status = await sendMessage({ type: 'get-auth-status' });
+	// Read the puzzle date stored by the content script (from the active tab's puzzle page)
+	try {
+		const stored = await chrome.storage.local.get(STORAGE_KEYS.CURRENT_PUZZLE_DATE)
+		const storedDate = stored[STORAGE_KEYS.CURRENT_PUZZLE_DATE]
+		if (storedDate && typeof storedDate === "string" && storedDate <= getTodayStr()) {
+			currentDate = storedDate
+		}
+	} catch {
+		// Ignore — fall back to today
+	}
+	updateGlobalDateDisplay()
+
+	const status = await sendMessage({ type: "get-auth-status" })
 
 	if (!status.ok || !status.user) {
-		showView('signIn');
-		return;
+		showView("signIn")
+		await showBufferedSolvesNotice()
+		return
 	}
 
-	currentUser = status.user;
-	await loadLeagues();
+	currentUser = status.user
+	await checkNicknameThenLoadLeagues()
+}
+
+/** After sign-in, check if the user has a default nickname. If not, prompt. */
+async function checkNicknameThenLoadLeagues(): Promise<void> {
+	try {
+		const stored = await chrome.storage.local.get(STORAGE_KEYS.DEFAULT_NICKNAME)
+		if (stored[STORAGE_KEYS.DEFAULT_NICKNAME]) {
+			await loadLeagues()
+			return
+		}
+	} catch {
+		// Ignore storage errors
+	}
+	// No stored nickname — show the prompt
+	showView("nickname")
+}
+
+/** Show count of buffered (unsynced) solves below the sign-in button (9-S2/9-S4). */
+async function showBufferedSolvesNotice(): Promise<void> {
+	const el = document.getElementById("buffered-message")
+	if (!el) return
+	try {
+		const stored = await chrome.storage.local.get(STORAGE_KEYS.SOLVE_BUFFER)
+		const buffer = (stored[STORAGE_KEYS.SOLVE_BUFFER] as unknown[] | undefined) ?? []
+		if (buffer.length > 0) {
+			el.textContent = buffer.length === 1
+				? "Solve saved — sign in to sync your score."
+				: `${buffer.length} solves saved — sign in to sync your scores.`
+			el.classList.remove("hidden")
+		}
+	} catch {
+		// Ignore storage errors
+	}
+}
+
+async function handleSaveNickname(nickname: string): Promise<void> {
+	const trimmed = nickname.trim()
+	if (trimmed) {
+		await chrome.storage.local.set({ [STORAGE_KEYS.DEFAULT_NICKNAME]: trimmed })
+	} else {
+		// User skipped — store a sentinel so we don't prompt again
+		await chrome.storage.local.set({ [STORAGE_KEYS.DEFAULT_NICKNAME]: "__skipped__" })
+	}
+	await loadLeagues()
 }
 
 async function loadLeagues(): Promise<void> {
-	const result = await sendMessage({ type: 'get-leagues' });
+	const result = await sendMessage({ type: "get-leagues" })
 
 	if (!result.ok || !result.leagues) {
-		showView('noLeague');
-		return;
+		showView("noLeague")
+		return
 	}
 
-	leagues = result.leagues;
+	leagues = result.leagues
 
 	if (leagues.length === 0) {
-		showView('noLeague');
-		return;
+		showView("noLeague")
+		// Show personal score even without leagues
+		loadPersonalScore()
+		return
 	}
 
-	showView('scores');
-	await renderLeagues();
+	showView("scores")
+	await renderLeagues()
+	loadPersonalScore()
+}
+
+// --- Auto-set nickname on league create/join ---
+
+async function autoSetNickname(leagueId: string): Promise<void> {
+	try {
+		const stored = await chrome.storage.local.get(STORAGE_KEYS.DEFAULT_NICKNAME)
+		const nickname = stored[STORAGE_KEYS.DEFAULT_NICKNAME] as string | undefined
+		if (nickname && nickname !== "__skipped__") {
+			await sendMessage({ type: "set-nickname", leagueId, nickname })
+		}
+	} catch {
+		// Ignore — not critical
+	}
+}
+
+// --- Personal score card ---
+
+async function loadPersonalScore(): Promise<void> {
+	const card = document.getElementById("personal-score-card")!
+	const scoreEl = document.getElementById("personal-score-value")!
+	const bestEl = document.getElementById("personal-best-value")!
+
+	const result = await sendMessage({
+		type: "get-personal-score",
+		game: GAMES.NYT_MINI,
+		printDate: currentDate,
+	})
+
+	if (!result.ok || !result.personalScore) {
+		card.classList.add("hidden")
+		return
+	}
+
+	const { solve, bestTime } = result.personalScore
+	scoreEl.textContent = solve ? formatTime(solve.solve_time_seconds) : "—"
+	bestEl.textContent = bestTime !== null ? formatTime(bestTime) : "—"
+	card.classList.remove("hidden")
 }
 
 // --- Rendering ---
 
 async function renderLeagues(): Promise<void> {
-	const container = document.getElementById('leagues-container')!;
-	container.innerHTML = '';
+	const container = document.getElementById("leagues-container")!
+	container.innerHTML = ""
 
 	for (const league of leagues) {
-		const dateStr = leagueDates.get(league.id) ?? getTodayStr();
-		leagueDates.set(league.id, dateStr);
+		const card = document.createElement("div")
+		card.className = "league-card"
+		card.dataset.leagueId = league.id
 
-		const card = document.createElement('div');
-		card.className = 'league-card';
-		card.dataset.leagueId = league.id;
+		// Header with name + settings icon
+		const header = document.createElement("div")
+		header.className = "league-header"
 
-		// Header
-		card.innerHTML = `<h3>${escapeHtml(league.name)}</h3>`;
+		const h3 = document.createElement("h3")
+		h3.textContent = league.name
+		header.appendChild(h3)
 
-		// Date nav
-		const dateNav = document.createElement('div');
-		dateNav.className = 'date-nav';
-		dateNav.innerHTML = `
-			<button class="date-prev">&larr;</button>
-			<span class="date-label">${formatDateLabel(dateStr)}</span>
-			<button class="date-next">&rarr;</button>
-			<input type="date" value="${dateStr}" class="date-picker">
-		`;
-		card.appendChild(dateNav);
+		const cogBtn = document.createElement("button")
+		cogBtn.className = "btn-cog"
+		cogBtn.title = "Settings"
+		cogBtn.innerHTML = ICON_SETTINGS
+		header.appendChild(cogBtn)
+
+		card.appendChild(header)
+
+		// Wire up cog button
+		cogBtn.addEventListener("click", (e) => {
+			e.stopPropagation()
+			toggleCogDropdown(league, header)
+		})
 
 		// Score table placeholder
-		const tableWrapper = document.createElement('div');
-		tableWrapper.className = 'score-table-wrapper';
-		tableWrapper.innerHTML = '<p style="color:#999;font-size:12px">Loading scores...</p>';
-		card.appendChild(tableWrapper);
+		const tableWrapper = document.createElement("div")
+		tableWrapper.className = "score-table-wrapper"
+		tableWrapper.innerHTML =
+			'<p style="color:#999;font-size:12px">Loading scores...</p>'
+		card.appendChild(tableWrapper)
 
 		// Invite section (owner only)
 		if (currentUser && league.owner_id === currentUser.id) {
-			const invite = document.createElement('div');
-			invite.className = 'invite-section';
+			const invite = document.createElement("div")
+			invite.className = "invite-section"
 			invite.innerHTML = `
-				<div>Invite code: <span class="invite-code">${league.invite_code}</span></div>
-				<p>Share this code with others so they can join your league.</p>
-			`;
-			card.appendChild(invite);
+				<div class="invite-row">
+					<span>Invite code: <span class="invite-code">${league.invite_code}</span></span>
+					<button class="btn-copy" title="Copy to clipboard">${ICON_COPY}</button>
+				</div>
+				<p>Share with others so they can join you.</p>
+			`
+			card.appendChild(invite)
+
+			// Wire up copy button
+			const copyBtn = invite.querySelector(".btn-copy")!
+			copyBtn.addEventListener("click", () => {
+				navigator.clipboard.writeText(league.invite_code).then(() => {
+					copyBtn.classList.add("copied")
+					copyBtn.innerHTML = ICON_CHECK
+					setTimeout(() => {
+						copyBtn.classList.remove("copied")
+						copyBtn.innerHTML = ICON_COPY
+					}, 1500)
+				})
+			})
 		}
 
-		// League actions
-		const actions = document.createElement('div');
-		actions.className = 'league-actions';
-		if (currentUser && league.owner_id === currentUser.id) {
-			actions.innerHTML = `
-				<button class="btn btn-small btn-danger btn-delete-league">Delete League</button>
-			`;
-		} else {
-			actions.innerHTML = `
-				<button class="btn btn-small btn-danger btn-leave-league">Leave League</button>
-			`;
-		}
-		card.appendChild(actions);
-
-		container.appendChild(card);
-
-		// Wire up date nav
-		dateNav.querySelector('.date-prev')!.addEventListener('click', () => {
-			navigateDate(league.id, -1);
-		});
-		dateNav.querySelector('.date-next')!.addEventListener('click', () => {
-			navigateDate(league.id, 1);
-		});
-		dateNav.querySelector('.date-picker')!.addEventListener('change', (e) => {
-			const newDate = (e.target as HTMLInputElement).value;
-			leagueDates.set(league.id, newDate);
-			refreshLeagueScores(league.id);
-		});
-
-		// Wire up actions
-		const deleteBtn = actions.querySelector('.btn-delete-league');
-		if (deleteBtn) {
-			deleteBtn.addEventListener('click', () => deleteLeague(league.id));
-		}
-		const leaveBtn = actions.querySelector('.btn-leave-league');
-		if (leaveBtn) {
-			leaveBtn.addEventListener('click', () => leaveLeague(league.id));
-		}
+		container.appendChild(card)
 
 		// Load scores
-		loadScores(league.id, dateStr, tableWrapper);
+		loadScores(league, currentDate, tableWrapper)
 	}
 }
 
-async function loadScores(leagueId: string, dateStr: string, wrapper: HTMLElement): Promise<void> {
-	const result = await sendMessage({ type: 'get-scores', leagueId, printDate: dateStr });
+// --- Cog dropdown ---
+
+function toggleCogDropdown(league: League, header: HTMLElement): void {
+	// Close any existing dropdown
+	if (openDropdown) {
+		openDropdown.remove()
+		openDropdown = null
+	}
+
+	const dropdown = document.createElement("div")
+	dropdown.className = "cog-dropdown"
+
+	const isOwner = currentUser?.id === league.owner_id
+
+	// Rename league (owner only)
+	if (isOwner) {
+		dropdown.appendChild(
+			createDropdownItem(ICON_PENCIL, "Rename league", () => {
+				dropdown.remove()
+				openDropdown = null
+				startRenameLeague(league, header)
+			}),
+		)
+	}
+
+	// Set nickname
+	dropdown.appendChild(
+		createDropdownItem(ICON_USER, "Set my nickname", () => {
+			dropdown.remove()
+			openDropdown = null
+			startSetNickname(league)
+		}),
+	)
+
+	// Divider
+	const divider = document.createElement("div")
+	divider.className = "cog-dropdown-divider"
+	dropdown.appendChild(divider)
+
+	// Delete (owner) or Leave (non-owner)
+	if (isOwner) {
+		const item = createDropdownItem(ICON_TRASH, "Delete league", () => {
+			dropdown.remove()
+			openDropdown = null
+			deleteLeague(league.id)
+		})
+		item.classList.add("danger")
+		dropdown.appendChild(item)
+	} else {
+		const item = createDropdownItem(ICON_LOG_OUT, "Leave league", () => {
+			dropdown.remove()
+			openDropdown = null
+			leaveLeague(league.id)
+		})
+		item.classList.add("danger")
+		dropdown.appendChild(item)
+	}
+
+	header.appendChild(dropdown)
+	openDropdown = dropdown
+}
+
+function createDropdownItem(
+	icon: string,
+	label: string,
+	onClick: () => void,
+): HTMLButtonElement {
+	const btn = document.createElement("button")
+	btn.className = "cog-dropdown-item"
+	btn.innerHTML = `<span class="dropdown-icon">${icon}</span>${escapeHtml(label)}`
+	btn.addEventListener("click", (e) => {
+		e.stopPropagation()
+		onClick()
+	})
+	return btn
+}
+
+// --- Inline rename ---
+
+function startRenameLeague(league: League, header: HTMLElement): void {
+	const h3 = header.querySelector("h3")!
+	const originalName = league.name
+
+	const input = document.createElement("input")
+	input.type = "text"
+	input.className = "league-rename-input"
+	input.value = originalName
+	input.maxLength = 50
+
+	h3.replaceWith(input)
+	input.focus()
+	input.select()
+
+	async function save(): Promise<void> {
+		const newName = input.value.trim()
+		if (!newName || newName === originalName) {
+			revert()
+			return
+		}
+		const result = await sendMessage({
+			type: "rename-league",
+			leagueId: league.id,
+			name: newName,
+		})
+		if (result.ok) {
+			league.name = newName
+			const newH3 = document.createElement("h3")
+			newH3.textContent = newName
+			input.replaceWith(newH3)
+		} else {
+			revert()
+		}
+	}
+
+	function revert(): void {
+		const newH3 = document.createElement("h3")
+		newH3.textContent = originalName
+		input.replaceWith(newH3)
+	}
+
+	input.addEventListener("keydown", (e) => {
+		if (e.key === "Enter") save()
+		if (e.key === "Escape") revert()
+	})
+	input.addEventListener("blur", () => save())
+}
+
+// --- Inline set nickname ---
+
+function startSetNickname(league: League): void {
+	const card = document.querySelector(
+		`.league-card[data-league-id="${league.id}"]`,
+	)
+	if (!card) return
+
+	// Don't add duplicate nickname row
+	if (card.querySelector(".nickname-input-row")) return
+
+	const header = card.querySelector(".league-header")!
+	const row = document.createElement("div")
+	row.className = "nickname-input-row"
+	row.innerHTML = `
+		<input type="text" placeholder="Your nickname (max 30)" maxlength="30">
+		<button class="btn btn-primary btn-small">Save</button>
+		<button class="btn btn-small" style="background:#eee;color:#333">Cancel</button>
+	`
+	header.after(row)
+
+	const input = row.querySelector("input")!
+	const saveBtn = row.querySelector(".btn-primary")!
+	const cancelBtn = row.querySelectorAll(".btn")[1]!
+
+	input.focus()
+
+	async function save(): Promise<void> {
+		const nickname = input.value.trim()
+		const result = await sendMessage({
+			type: "set-nickname",
+			leagueId: league.id,
+			nickname,
+		})
+		row.remove()
+		if (result.ok && card) {
+			// Also update stored default so future leagues get this nickname
+			if (nickname) {
+				chrome.storage.local.set({ [STORAGE_KEYS.DEFAULT_NICKNAME]: nickname })
+			}
+			// Refresh scores to show updated name
+			const wrapper = card.querySelector(".score-table-wrapper") as HTMLElement
+			if (wrapper) loadScores(league, currentDate, wrapper)
+		}
+	}
+
+	saveBtn.addEventListener("click", () => save())
+	cancelBtn.addEventListener("click", () => row.remove())
+	input.addEventListener("keydown", (e) => {
+		if (e.key === "Enter") save()
+		if (e.key === "Escape") row.remove()
+	})
+}
+
+// --- Score rendering ---
+
+async function loadScores(
+	league: League,
+	dateStr: string,
+	wrapper: HTMLElement,
+): Promise<void> {
+	const result = await sendMessage({
+		type: "get-scores",
+		leagueId: league.id,
+		printDate: dateStr,
+	})
 
 	if (!result.ok || !result.solves) {
-		wrapper.innerHTML = '<p class="error">Failed to load scores</p>';
-		return;
+		wrapper.innerHTML = '<p class="error">Failed to load scores</p>'
+		return
+	}
+
+	// Build user_id → display name map from members
+	const nameMap = new Map<string, string>()
+	if (result.members) {
+		for (const m of result.members) {
+			nameMap.set(m.user_id, m.nickname || m.user_id.slice(0, 8))
+		}
 	}
 
 	if (result.solves.length === 0) {
-		wrapper.innerHTML = '<p style="color:#999;font-size:13px;padding:8px 0">No solves yet for this date.</p>';
-		return;
+		wrapper.innerHTML =
+			'<p style="color:#999;font-size:13px;padding:8px 0">No solves yet for this date.</p>'
+		return
 	}
 
 	// Sort by solve time (fastest first)
-	const sorted = [...result.solves].sort((a, b) => a.solve_time_seconds - b.solve_time_seconds);
+	const sorted = [...result.solves].sort(
+		(a, b) => a.solve_time_seconds - b.solve_time_seconds,
+	)
 
-	const table = document.createElement('table');
-	table.className = 'score-table';
+	const table = document.createElement("table")
+	table.className = "score-table"
 	table.innerHTML = `
 		<thead>
 			<tr>
 				<th>#</th>
 				<th>Player</th>
 				<th>Time</th>
-				<th></th>
+				<th>Used</th>
 			</tr>
 		</thead>
 		<tbody>
-			${sorted.map((solve, i) => `
+			${sorted
+				.map(
+					(solve, i) => `
 				<tr>
 					<td>${i + 1}</td>
-					<td>${escapeHtml(solve.user_id.slice(0, 8))}</td>
+					<td>${escapeHtml(nameMap.get(solve.user_id) || solve.user_id.slice(0, 8))}</td>
 					<td class="time">${formatTime(solve.solve_time_seconds)}</td>
-					<td class="aid">${solve.aids_used.length > 0 ? '🔍' : ''}</td>
+					<td class="aid">${renderAidEmojis(solve)}</td>
 				</tr>
-			`).join('')}
+			`,
+				)
+				.join("")}
 		</tbody>
-	`;
+	`
 
-	wrapper.innerHTML = '';
-	wrapper.appendChild(table);
+	wrapper.innerHTML = ""
+	wrapper.appendChild(table)
 }
 
-function navigateDate(leagueId: string, delta: number): void {
-	const current = leagueDates.get(leagueId) ?? getTodayStr();
-	const newDate = addDays(current, delta);
+/** Render aid emojis with CSS-only tooltips (no title attr to avoid double tooltip) */
+function renderAidEmojis(solve: Solve): string {
+	if (!solve.aids_used || solve.aids_used.length === 0) return ""
 
-	// Don't go into the future
-	if (newDate > getTodayStr()) return;
+	const gameMap = AID_EMOJI_MAP[solve.game]
+	if (!gameMap) return ""
 
-	leagueDates.set(leagueId, newDate);
-	refreshLeagueScores(leagueId);
+	return solve.aids_used
+		.map((aid) => {
+			const mapping = gameMap[aid]
+			if (!mapping) return ""
+			return `<span class="aid-emoji">${mapping.emoji}<span class="aid-tooltip">${escapeHtml(mapping.label)}</span></span>`
+		})
+		.join("")
 }
 
-function refreshLeagueScores(leagueId: string): void {
-	const dateStr = leagueDates.get(leagueId) ?? getTodayStr();
-	const card = document.querySelector(`.league-card[data-league-id="${leagueId}"]`);
-	if (!card) return;
+function refreshAllLeagueScores(): void {
+	for (const league of leagues) {
+		const card = document.querySelector(
+			`.league-card[data-league-id="${league.id}"]`,
+		)
+		if (!card) continue
 
-	// Update date label
-	const label = card.querySelector('.date-label');
-	if (label) label.textContent = formatDateLabel(dateStr);
-
-	// Update date picker
-	const picker = card.querySelector('.date-picker') as HTMLInputElement;
-	if (picker) picker.value = dateStr;
-
-	// Reload scores
-	const wrapper = card.querySelector('.score-table-wrapper') as HTMLElement;
-	if (wrapper) {
-		wrapper.innerHTML = '<p style="color:#999;font-size:12px">Loading...</p>';
-		loadScores(leagueId, dateStr, wrapper);
+		const wrapper = card.querySelector(".score-table-wrapper") as HTMLElement
+		if (wrapper) {
+			wrapper.innerHTML =
+				'<p style="color:#999;font-size:12px">Loading...</p>'
+			loadScores(league, currentDate, wrapper)
+		}
 	}
 }
 
 // --- Actions ---
 
 async function handleSignIn(): Promise<void> {
-	const btn = document.getElementById('btn-sign-in') as HTMLButtonElement;
-	btn.disabled = true;
-	btn.textContent = 'Signing in...';
+	const btn = document.getElementById("btn-sign-in") as HTMLButtonElement
+	btn.disabled = true
+	btn.textContent = "Signing in..."
 
-	const result = await sendMessage({ type: 'sign-in' });
+	const result = await sendMessage({ type: "sign-in" })
 
 	if (result.ok && result.user) {
-		currentUser = result.user;
-		await loadLeagues();
+		currentUser = result.user
+		await checkNicknameThenLoadLeagues()
 	} else {
-		btn.disabled = false;
-		btn.textContent = 'Sign in with Google';
+		btn.disabled = false
+		btn.textContent = "Sign in with Google"
+		await showBufferedSolvesNotice()
 	}
 }
 
 async function handleSignOut(): Promise<void> {
-	await sendMessage({ type: 'sign-out' });
-	currentUser = null;
-	leagues = [];
-	showView('signIn');
+	await sendMessage({ type: "sign-out" })
+	currentUser = null
+	leagues = []
+	showView("signIn")
 }
 
-async function handleCreateLeague(nameInput: HTMLInputElement, errorEl: HTMLElement): Promise<void> {
-	const name = nameInput.value.trim();
+async function handleCreateLeague(
+	nameInput: HTMLInputElement,
+	errorEl: HTMLElement,
+): Promise<void> {
+	const name = nameInput.value.trim()
 	if (!name) {
-		showError(errorEl, 'Enter a league name');
-		return;
+		showError(errorEl, "Enter a league name")
+		return
 	}
 
-	const result = await sendMessage({ type: 'create-league', name });
+	const result = await sendMessage({ type: "create-league", name })
 
 	if (result.ok) {
-		nameInput.value = '';
-		hideError(errorEl);
-		await loadLeagues();
+		nameInput.value = ""
+		hideError(errorEl)
+		// Auto-set stored default nickname on the new league
+		if (result.league) {
+			await autoSetNickname(result.league.id)
+		}
+		await loadLeagues()
 	} else {
-		showError(errorEl, result.error);
+		showError(errorEl, result.error)
 	}
 }
 
-async function handleJoinLeague(codeInput: HTMLInputElement, errorEl: HTMLElement): Promise<void> {
-	const code = codeInput.value.trim();
+async function handleJoinLeague(
+	codeInput: HTMLInputElement,
+	errorEl: HTMLElement,
+): Promise<void> {
+	const code = codeInput.value.trim()
 	if (!code) {
-		showError(errorEl, 'Enter an invite code');
-		return;
+		showError(errorEl, "Enter an invite code")
+		return
 	}
 
-	const result = await sendMessage({ type: 'join-league', inviteCode: code });
+	const result = await sendMessage({ type: "join-league", inviteCode: code })
 
 	if (result.ok) {
-		codeInput.value = '';
-		hideError(errorEl);
-		await loadLeagues();
+		codeInput.value = ""
+		hideError(errorEl)
+		// Auto-set stored default nickname on the joined league
+		if (result.league) {
+			await autoSetNickname(result.league.id)
+		}
+		await loadLeagues()
 	} else {
-		showError(errorEl, result.error);
+		showError(errorEl, result.error)
 	}
 }
 
 async function deleteLeague(leagueId: string): Promise<void> {
-	if (!confirm('Delete this league? This cannot be undone.')) return;
+	if (!confirm("Delete this league? This cannot be undone.")) return
 
-	const result = await sendMessage({ type: 'delete-league', leagueId });
+	const result = await sendMessage({ type: "delete-league", leagueId })
 	if (result.ok) {
-		await loadLeagues();
+		await loadLeagues()
 	}
 }
 
 async function leaveLeague(leagueId: string): Promise<void> {
-	if (!confirm('Leave this league?')) return;
+	if (!confirm("Leave this league?")) return
 
-	const result = await sendMessage({ type: 'leave-league', leagueId });
+	const result = await sendMessage({ type: "leave-league", leagueId })
 	if (result.ok) {
-		await loadLeagues();
+		await loadLeagues()
 	}
 }
 
 // --- Utilities ---
 
 function escapeHtml(str: string): string {
-	const div = document.createElement('div');
-	div.textContent = str;
-	return div.innerHTML;
+	const div = document.createElement("div")
+	div.textContent = str
+	return div.innerHTML
 }
 
 function showError(el: HTMLElement, msg: string): void {
-	el.textContent = msg;
-	el.classList.remove('hidden');
+	el.textContent = msg
+	el.classList.remove("hidden")
 }
 
 function hideError(el: HTMLElement): void {
-	el.classList.add('hidden');
+	el.classList.add("hidden")
 }
 
 // --- Event listeners ---
 
-document.getElementById('btn-sign-in')!.addEventListener('click', handleSignIn);
-document.getElementById('btn-sign-out-1')!.addEventListener('click', handleSignOut);
-document.getElementById('btn-sign-out-2')!.addEventListener('click', handleSignOut);
+document.getElementById("btn-sign-in")!.addEventListener("click", handleSignIn)
+document.getElementById("btn-sign-out")!.addEventListener("click", handleSignOut)
+
+// Nickname prompt
+document.getElementById("btn-save-nickname")!.addEventListener("click", () => {
+	const input = document.getElementById("input-nickname") as HTMLInputElement
+	handleSaveNickname(input.value)
+})
+document.getElementById("btn-skip-nickname")!.addEventListener("click", () => {
+	handleSaveNickname("")
+})
+document.getElementById("input-nickname")!.addEventListener("keydown", (e) => {
+	if (e.key === "Enter") {
+		const input = document.getElementById("input-nickname") as HTMLInputElement
+		handleSaveNickname(input.value)
+	}
+})
 
 // No-league view
-document.getElementById('btn-create-league')!.addEventListener('click', () => {
+document.getElementById("btn-create-league")!.addEventListener("click", () => {
 	handleCreateLeague(
-		document.getElementById('input-league-name') as HTMLInputElement,
-		document.getElementById('create-error')!,
-	);
-});
-document.getElementById('btn-join-league')!.addEventListener('click', () => {
+		document.getElementById("input-league-name") as HTMLInputElement,
+		document.getElementById("create-error")!,
+	)
+})
+document.getElementById("btn-join-league")!.addEventListener("click", () => {
 	handleJoinLeague(
-		document.getElementById('input-invite-code') as HTMLInputElement,
-		document.getElementById('join-error')!,
-	);
-});
+		document.getElementById("input-invite-code") as HTMLInputElement,
+		document.getElementById("join-error")!,
+	)
+})
 
 // Scores view - additional create/join
-document.getElementById('btn-create-league-2')!.addEventListener('click', () => {
-	handleCreateLeague(
-		document.getElementById('input-league-name-2') as HTMLInputElement,
-		document.getElementById('scores-error')!,
-	);
-});
-document.getElementById('btn-join-league-2')!.addEventListener('click', () => {
+document
+	.getElementById("btn-create-league-2")!
+	.addEventListener("click", () => {
+		handleCreateLeague(
+			document.getElementById("input-league-name-2") as HTMLInputElement,
+			document.getElementById("scores-error")!,
+		)
+	})
+document.getElementById("btn-join-league-2")!.addEventListener("click", () => {
 	handleJoinLeague(
-		document.getElementById('input-invite-code-2') as HTMLInputElement,
-		document.getElementById('scores-error')!,
-	);
-});
+		document.getElementById("input-invite-code-2") as HTMLInputElement,
+		document.getElementById("scores-error")!,
+	)
+})
 
 // --- Start ---
 
-init();
+init()

@@ -1,10 +1,15 @@
 ---
-version: 0.1.0
+version: 0.1.2
 createdAt: 2026-03-31
-updatedAt: 2026-03-31
+updatedAt: 2026-04-06
 ---
 
 # Architecture
+
+How the system is built and why. Read this to recover context after clearing a conversation, understand how layers connect, and review past trade-offs.
+
+For feature-level design (behaviours, edge cases, message protocol), see `spec.md`.
+For the user's perspective, see `product.md`.
 
 ## System diagram
 
@@ -15,124 +20,85 @@ NYT Mini page (or future game pages)
     |
     | chrome.runtime.sendMessage
     |
-[Background Service Worker]  -- Supabase client, auth, message routing
-    |
-    | supabase-js
-    |
-[Supabase]  -- PostgreSQL + Auth
-    |
-[Popup UI]  -- queries via background worker, displays scores
+[Background Service Worker]  -- auth, message routing, caching, Supabase client
+    |  reads/writes               |  supabase-js
+    v                             v
+[chrome.storage.local]       [Supabase]  -- PostgreSQL + Auth
+    ^
+    |  reads
+[Popup UI]  -- displays scores, stats, league management
 ```
 
-## Content Script
+## Layer responsibilities
 
-**Injected into:** game-specific URL patterns (e.g. `https://www.nytimes.com/crosswords/game/mini*`)
+### Content script
+Injected into game-specific URL patterns. Runs the matching `GameExtractor`, detects puzzle completion, extracts solve data, and sends it to the background worker. Does NOT hold auth state, call Supabase, or persist data.
 
-**Responsibilities:**
-- Run game-specific extractor (modular: one extractor per game)
-- Detect puzzle completion (MutationObserver or game-specific trigger)
-- Extract solve data (time, puzzle ID, date, aid usage)
-- Fall back to modal text parsing, then manual entry prompt
-- Check for already-solved state on page load
-- Send extracted data to background worker
+Each game implements the `GameExtractor` interface (`src/content/games/`). New games are added by implementing this interface and registering a URL pattern. See `extraction-strategy.md` for NYT Mini specifics.
 
-**Does NOT:** hold auth state, call Supabase, persist data.
+### Background service worker
+Central hub. Manages auth (Google OAuth via `chrome.identity`), records solves, serves queries from the popup, manages leagues, and maintains the caching layer. Does NOT touch page DOM or localStorage.
 
-**Extractor interface** (each game implements):
-```ts
-interface GameExtractor {
-    game: string                    // e.g. "nyt-mini"
-    checkAlreadySolved(): SolveData | null
-    observeCompletion(callback: (data: SolveData) => void): void
-    parseFallbackTime(element: Element): number | null
-}
-```
+### Popup UI
+Reads from the background worker via message passing. Displays scores, stats, league management. Does NOT call Supabase directly or read page data.
 
-## Background Service Worker
+### Supabase
+PostgreSQL database with Row-Level Security. Google OAuth provider. All DB access goes through the background worker's Supabase client.
 
-**Responsibilities:**
-- Initialize Supabase client
-- Manage Google OAuth via `chrome.identity`
-- Record solves (dedup on `user_id` + `game` + `puzzle_id`)
-- Serve score queries from popup (filtered by league membership and game)
-- Manage leagues: create, join, leave, transfer ownership, delete
-- Manage league games: add/remove games from a league
-- Buffer failed writes in `chrome.storage.local`, flush on retry/startup
+## Caching & data strategy
 
-**Does NOT:** touch page DOM or localStorage.
+### Why cache aggressively
+The popup should open instantly with data, not show a loading spinner. Supabase free-tier limits (unlimited API requests, 5 GB egress) are generous — caching is for UX speed, not cost.
 
-## Popup UI
+### Key insight: solves are immutable
+A solve for a given `game + puzzleId` never changes once written. This means cached personal solves can be trusted indefinitely — no expiry needed, no cache-vs-DB consistency risk.
 
-**Responsibilities:**
-- Auth UI (sign in/out)
-- League management (create, join via invite code, leave, transfer ownership, delete)
-- Combined view of all leagues with scores per puzzle date
-- Date picker to view scores for any date
-- Invite section with code + instructions (owner only)
+### Cache layers
 
-**Does NOT:** read page data, call Supabase directly.
+| Cache | What | Where | Invalidation |
+|-------|------|-------|-------------|
+| **SolveStore** | All of the current user's personal solves | `chrome.storage.local` | Full pull on sign-in. Optimistic append on new solve. Clear on sign-out. Re-sync if >5 min stale. |
+| **LeagueSolveCache** | League members' solves (for leaderboard + stats) | `chrome.storage.local` | Background refresh on popup open (current date). Extend range on stats filter change. Evict on league leave. Drop entries >30 days. |
+| **Subscribed games** | User's game subscriptions | `chrome.storage.local` | Append on subscribe. Full refresh on sign-in. Re-fetch if >1 hour stale. |
 
-## Supabase
+### What is NOT cached
+- **Auth status**: always checked live (cheap, no DB call)
+- **League metadata** (names, invite codes): fetched on popup open (small, needs to be current)
 
-### Schema
+See `spec.md` for implementation details (methods, data shapes, message handlers).
 
-```sql
-create table solves (
-    id uuid primary key default gen_random_uuid(),
-    user_id uuid references auth.users(id) not null,
-    puzzle_id text not null,
-    game text not null,
-    print_date date not null,
-    solve_time_seconds integer not null,
-    aids_used text[] not null default '{}',
-    source text not null default 'auto',  -- 'auto' or 'manual'
-    solved_at timestamptz not null,
-    created_at timestamptz not null default now(),
-    unique(user_id, game, puzzle_id),
-    constraint chk_solve_time check (solve_time_seconds >= 1 and solve_time_seconds <= 3600),
-    constraint chk_source check (source in ('auto', 'manual'))
-);
+## Database
 
-create table user_games (
-    user_id uuid references auth.users(id) not null,
-    game text not null,
-    subscribed_at timestamptz not null default now(),
-    primary key (user_id, game)
-);
+### Schema overview
 
-create table leagues (
-    id uuid primary key default gen_random_uuid(),
-    name text not null,
-    owner_id uuid references auth.users(id) not null,
-    invite_code text unique not null,
-    max_members integer not null default 30,
-    created_at timestamptz not null default now()
-);
+Five tables in three migration files (001–003). Full SQL lives in `supabase/migrations/`. DB is wiped and re-migrated during pre-production development.
 
-create table league_games (
-    league_id uuid references leagues(id) on delete cascade not null,
-    game text not null,
-    added_at timestamptz not null default now(),
-    primary key (league_id, game)
-);
-
-create table league_members (
-    league_id uuid references leagues(id) on delete cascade not null,
-    user_id uuid references auth.users(id) not null,
-    joined_at timestamptz not null default now(),
-    primary key (league_id, user_id)
-);
-```
+| Table | Purpose | Key constraints |
+|-------|---------|-----------------|
+| `solves` | One row per user per puzzle. Global, not league-scoped. | `unique(user_id, game, puzzle_id)`, `solve_time_seconds 1–3600`, `metrics jsonb` for future multi-metric games, `solved_same_day boolean` |
+| `leagues` | League metadata. Owner, invite code, max members. | `invite_code unique`, `max_members default 30` |
+| `league_games` | Which games a league tracks. | PK `(league_id, game)`, cascade delete |
+| `league_members` | Membership + per-league nickname. | PK `(league_id, user_id)`, `nickname max 30 chars`, cascade delete |
+| `user_games` | Which games a user is subscribed to. | PK `(user_id, game)` |
 
 ### Row-Level Security
 
-Three `security definer` helper functions (`is_league_member`, `is_league_owner`, `share_league_for_game`) bypass RLS to avoid self-referential recursion (e.g. a policy on `league_members` cannot subquery `league_members`).
+Three `SECURITY DEFINER` helper functions (`is_league_member`, `is_league_owner`, `share_league_for_game`) bypass RLS to avoid self-referential recursion.
 
-- `solves`: insert own rows only. Select own rows, or rows where `user_id` is a co-member of a league that includes the solve's `game` (via `share_league_for_game()`).
-- `leagues`: insert (anyone, becomes owner). Select where user is member (via `is_league_member()`). Update/delete where user is owner.
-- `league_games`: insert/delete where user is league owner (via `is_league_owner()`). Select where user is league member.
-- `league_members`: insert where user is league owner or user is self-joining with valid invite code. Select where user is a co-member (via `is_league_member()`). Delete own membership or owner can remove.
-- `user_games`: insert/select/delete own rows only.
+- `solves`: insert own. Select own or co-members' (via `share_league_for_game()`).
+- `leagues`: insert anyone. Select if member. Update/delete if owner.
+- `league_games`: insert/delete if owner. Select if member.
+- `league_members`: insert if owner or self-joining. Select if co-member. Update own row. Delete own or owner can remove.
+- `user_games`: own rows only.
+
+League creation uses `create_league()` SECURITY DEFINER function for atomic multi-table insert (avoids PostgREST CTE + RLS ordering issue).
+
+### Multi-metric support
+`solve_time_seconds` is the universal primary metric (every game has a time). The `metrics jsonb` column stores game-specific additional metrics (e.g., Spelling Bee: `{ "points": 45, "wordsFound": 12 }`). Each game declares its metric keys and display config in `constants.ts`.
+
+## Stats: no materialised table
+
+All stats computed client-side from cached solve data. No stats table in the DB. Data volumes are small (max 30 members × 365 days = ~11K solves/game/year), so fetching raw solves and computing in JS is fast enough. Adding new stat types is a JS change, not a migration. See `spec.md` for the full list of computed stats.
 
 ## Chrome permissions
 
@@ -144,5 +110,19 @@ Three `security definer` helper functions (`is_league_member`, `is_league_owner`
 ```
 
 - `identity`: Google OAuth via `chrome.identity.launchWebAuthFlow`
-- `storage`: persist auth tokens and buffered solves
+- `storage`: persist auth tokens, buffered solves, and caches
 - `host_permissions`: content script injection (will expand as games are added)
+
+## Trade-offs & decisions log
+
+Numbered for easy reference. Add new entries at the bottom.
+
+1. **No stats table** (2026-04-06): compute all stats client-side from raw solve data. Data volumes are tiny. Adding new stats = JS change, not migration. Revisit if data exceeds ~100K solves per league or computation becomes noticeably slow.
+
+2. **Full-pull sync on sign-in** (2026-04-06): fetch ALL user solves from DB on every sign-in (~100KB even after years). Simpler than incremental sync (no first-sync detection, no cache corruption handling). Revisit if sign-in latency exceeds ~2s.
+
+3. **Client-side date comparison for `solved_same_day`** (2026-04-06): uses user's local timezone (from OS) with a 6-hour grace period (solve counts as same-day if completed by 6 AM the day after `print_date`). Simpler than server-side TZ handling. Edge case: user changes timezone mid-day — accepted as rare.
+
+4. **Unified league cache** (2026-04-06): one `LeagueSolveCache` serves both daily leaderboard and stats view, avoiding redundant storage. Stats view extends the cached range incrementally. Revisit if the two access patterns diverge significantly.
+
+5. **Popup opens on fresh solves only** (2026-04-06): track shown `game+puzzleId` keys to avoid re-opening popup when revisiting completed puzzles. May revisit — some users might prefer always-open behaviour.

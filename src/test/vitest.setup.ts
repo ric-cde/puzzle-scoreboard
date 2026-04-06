@@ -53,11 +53,18 @@ const chromeIdentity = {
 	launchWebAuthFlow: vi.fn(),
 };
 
+const chromeAction = {
+	setBadgeText: vi.fn().mockResolvedValue(undefined),
+	setBadgeBackgroundColor: vi.fn().mockResolvedValue(undefined),
+	openPopup: vi.fn().mockResolvedValue(undefined),
+};
+
 Object.assign(globalThis, {
 	chrome: {
 		storage: { local: chromeStorageLocal },
 		runtime: chromeRuntime,
 		identity: chromeIdentity,
+		action: chromeAction,
 	},
 });
 

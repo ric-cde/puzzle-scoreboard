@@ -1,0 +1,154 @@
+## Create league (first user), solve puzzle, see score in popup
+
+Create league now working after various fixes.
+
+The solve for 2023/04/02 does appear when I navigate to it.
+
+## Test second user:
+
+### Do quiz while not logged in: Add extension, sign in to NYT (required), do quiz
+
+Appears to work. Solve buffered; correct time/date. One possible issue in console (firstSolve undefined, falls back to modal):
+
+```
+[PSL] Congrats modal detected
+index.ts-CLXVAUU4.js:1 [PSL] Modal fallback time: 54
+index.ts-CLXVAUU4.js:1 [PSL] Found localStorage keys: (2) ['games-state-crossword_mini/ANON', 'games-state-crossword_mini/309242258']
+index.ts-CLXVAUU4.js:1 [PSL] Using numeric key games-state-crossword_mini/309242258 — printDate 2026-04-02 matches page
+index.ts-CLXVAUU4.js:1 [PSL] observeCompletion: state not yet solved, starting poll
+index.ts-CLXVAUU4.js:1 [PSL] Found localStorage keys: (2) ['games-state-crossword_mini/ANON', 'games-state-crossword_mini/309242258']
+index.ts-CLXVAUU4.js:1 [PSL] Using numeric key games-state-crossword_mini/309242258 — printDate 2026-04-02 matches page
+index.ts-CLXVAUU4.js:1 [PSL] Poll: found solved state after 1 ms
+5155.4cbbd87f155db4a634a4.js:2 [PSL] observeCompletion: firstSolve is undefined — using modal fallback time: 54
+s @ index.ts-CLXVAUU4.js:1
+(anonymous) @ 5155.4cbbd87f155db4a634a4.js:2Understand this warning
+index.ts-CLXVAUU4.js:1 [PSL] Sending solve:
+```
+
+Looking at the games-state object from localStorage "games-state-crossword_mini/309242258":
+
+```
+{
+    "states": [
+        {
+            "puzzleId": "23880",
+            "data": {
+                "cells": {...
+                },
+                "confirmed": [...
+                ],
+                "penciled": [],
+                "checked": [
+                    7,
+                    20
+                ],
+                "revealed": [],
+                "modified": [],
+                "firstSolve": 54,
+                "playTimeSeconds": 54,
+                "isAutocheckEnabled": true,
+                "isTimerReset": false,
+                "puzzleInfoSeen": false,
+                "firstSolveDate": "2026-04-02T18:00:40.000+01:00",
+                "firstSolveUsedAid": true,
+                "firstSolveRevealedOrReset": false,
+                "completionFraction": 1,
+                "star": ""
+            },
+            "schemaVersion": "0.45.0",
+            "timestamp": 1775149415,
+            "printDate": "2026-04-02"
+        }
+    ]
+}
+```
+
+firstSolve does appear to be there.
+
+### Do subsequent archived quiz. Then: sign in to extension, and verify both quizzes get uploaded.
+
+Same issue: `[PSL] observeCompletion: firstSolve is undefined — using modal fallback time: 10`
+
+Solve gets buffered as well. After sign in to extension with Google: `[PSL] Buffer flushed: 2 inserted, 0 remaining`. Both solves appear in solves table in DB correctly.
+
+## Test league with second user: invite, join, both solve, both scores visible
+
+Copy code from first user (league `test-1`). Enter code 8mhYl7Ls into second user extension. Archived 02/04/2023 quiz scores from both users visible (!) with aids. Curent date (02/04/2026) quiz also visible.
+
+## Test manual entry prompt (disconnect from NYT account or block localStorage to trigger)
+
+NA - cannot do NYT mini quizzes without account.
+
+Tried various ways to block localStorage but it didn't work. Methods tried are described below from other prompt:
+
+````
+The cleanest approach is to intercept localStorage.getItem in DevTools so the content script sees null for that key, without actually deleting       your game data.
+    In Chrome DevTools console on the NYT Mini page, before solving:
+
+    const _orig = localStorage.getItem.bind(localStorage);
+    localStorage.getItem = (key) => {
+      if (key.startsWith('games-state-crossword_mini')) return null;
+      return _orig(key);
+    };
+
+    This makes the content script see no solve data, so extraction fails and falls through to the manual entry prompt. Your actual localStorage is
+    untouched.
+
+    Simpler alternative: After completing the puzzle (while the congrats modal is open), go to DevTools > Application > Local Storage >
+    https://www.nytimes.com, find the games-state-crossword_mini/... key, and delete it. Then interact with the extension. The timing window is a few
+     seconds — the polling runs up to 2s after the modal fires, so you'd need to delete it quickly.
+
+    Even simpler — just use the console after solving:
+
+    Object.keys(localStorage)
+      .filter(k => k.startsWith('games-state-crossword_mini'))
+      .forEach(k => localStorage.removeItem(k));
+
+    Run that in the console right after the modal appears. This permanently removes the key, so if you need the solve recorded normally afterward
+    you'd need to re-login or replay — but for a pure fallback test it works fine.
+
+    The Proxy approach is best if you want a non-destructive, repeatable test.
+	```
+
+All 3 methods failed or were impractical. Let's assume the backup time modal works for now (our setup is quite robust anyway on this quiz).
+
+## League management: leave, transfer ownership, delete
+
+Leave league works: row removed from leagues table, league solve info no longer visible in extension.
+
+Add a feature TBD for a future phase: should the pop up just show league information for current game (i.e. according to URL), or should it show league scores for other games like Spelling Bee, etc.? Need to brainstorm further. Possibly add a button that takes user to summary page that shows all scores with all leagues/games they are in.
+
+Transfer ownership: this feature is not visible in the UI. It's not needed/important anyway.
+
+Delete Leage: also works. Rows correctly removed form leagues, league_games, league_memebrs tables.
+
+##Review and give feedback on popup UI/UX
+
+1. After solving fresh archived puzzle 2023/04/02: the solve is logged to DB correctly. NB however, the popup shows the current date (02/04/2026) and displays "no solves yet for this date" instead of the quiz data for the page we're actually on. Please update the popup so that the date/solve view box defaults to the date of the detected puzzle. (E.g. from the URL or from the event/message that occurs when a user solves a quiz on the current page). Also add a "Jump to today" link or recognizable button in the top right corner.
+
+2. Add copy-to-clipboard button next to league invite code in popup (minimal, understated style matching existing UI) on same line. E.g.:
+
+```
+Invite code: tuTGr10m [copy %]
+Share this code with others so they can join your league.
+```
+
+Where `%` is a useful copy icon symbol.
+
+3. What happens if a player is in a league and navigates to a "game" not yet in that league? Will the game be auto-added, or will the user be prompted, or are leagues currently tied to a specific league? (i.e. have to make a new league for each game).
+
+4. Add a constraint of 5 max leagues per player (ownership). Add a constraint of 8 max leagues per player (membership). (I'm worried that someone might create or 100+ leagues and cause huge amounts of DB reads/writes.
+
+5. Add a small box/card above the leagues area in the popup UI to show a player's own score. Left side (labelled) shows current quiz score for relevant date; right side (also labelled) shows fastest ever time/score for that particular game. (NB: other games we have in future will have metrics for scoring other than time such as points; some games will have two or more metrics, like time and score. Note this down somewhere).
+
+6. What emojis do you use for different aids? Where is this stored? Hovering over the emoji of an aid used (in the league view) should display the aid's name as a tooltip.
+
+
+7. Currently in the league display there is a "Leave League" button in bottom left. Instead of this, put a settings (with cog icon) button in the top right, right-aligned on the same line as the league name. Clicking the settings icon should display a small pop-up modal with future settings. For now, just have: edit name (pencil icon), leave league button, delete league button (if owner, otherwise hide).
+
+8. I like the overall simplicity of the UI styling and current information density. Keep it simple, but make the buttons more attractive.
+
+9. Create a sample fixed HTML page (with constrained popup portions) in the project which uses the style information (CSS, etc.) of the actual pop-up. Fill this sample with dummy data (leagues, scores, etc.). We will use this in future to iterate the styling so that we don't have to build the whole project to preview changes (and you can just focus on updating CSS, etc.).
+
+
+````
