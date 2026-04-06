@@ -71,6 +71,7 @@ export async function signInWithGoogle(): Promise<{ ok: true; user: { id: string
 
 		// Full-pull sync: populate SolveStore with all user's solves from DB,
 		// merged with any remaining buffered solves (10-A2)
+		console.log('[PSL] Sign-in: starting full-pull SolveStore sync');
 		try {
 			const { data: dbSolves } = await supabase
 				.from('solves')

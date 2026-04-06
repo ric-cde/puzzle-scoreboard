@@ -824,6 +824,19 @@ document.getElementById("btn-join-league-2")!.addEventListener("click", () => {
 	)
 })
 
+// --- Cache-updated listener (10-A4) ---
+// When the background worker updates SolveStore or LeagueSolveCache,
+// re-render the popup so fresh data appears without requiring a reopen.
+chrome.storage.onChanged.addListener((changes, area) => {
+	if (area !== "local" || !currentUser) return
+	if (STORAGE_KEYS.SOLVE_STORE in changes) {
+		loadPersonalScore()
+	}
+	if (STORAGE_KEYS.LEAGUE_SOLVE_CACHE in changes) {
+		refreshAllLeagueScores()
+	}
+})
+
 // --- Start ---
 
 init()

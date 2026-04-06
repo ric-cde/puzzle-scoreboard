@@ -109,10 +109,12 @@ export async function putFromSolveData(data: SolveData, userId: string): Promise
 	if (map[key]?.id) return;
 	map[key] = solveDataToLocalSolve(data, userId);
 	await saveMap(map);
+	console.log('[PSL] SolveStore: optimistic append for', data.game, data.puzzleId);
 }
 
 /** Wipe the entire store (used on sign-out). */
 export async function clear(): Promise<void> {
+	console.log('[PSL] SolveStore: cleared');
 	await chrome.storage.local.remove([
 		STORAGE_KEYS.SOLVE_STORE,
 		STORAGE_KEYS.SOLVE_STORE_SYNCED_AT,
@@ -140,6 +142,7 @@ export async function syncFromDb(dbSolves: Solve[], userId: string): Promise<voi
 	await chrome.storage.local.set({
 		[STORAGE_KEYS.SOLVE_STORE_SYNCED_AT]: Date.now(),
 	});
+	console.log(`[PSL] SolveStore: synced ${dbSolves.length} DB solves + ${buffered.length} buffered → ${Object.keys(map).length} total`);
 }
 
 /** Check if the store is stale (>5 minutes since last sync). */

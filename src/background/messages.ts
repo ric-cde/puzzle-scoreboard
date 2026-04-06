@@ -124,12 +124,14 @@ async function handleGetScores(
 		const cachedSolves = LeagueSolveCache.filterByDate(cached, message.printDate);
 		if (cachedSolves !== null) {
 			// Serve from cache, then refresh in background
+			console.log('[PSL] LeagueCache: HIT for', message.leagueId, message.printDate);
 			refreshLeagueScoresInBackground(message.leagueId, message.printDate);
 			return { ok: true, solves: cachedSolves, members: cached.members };
 		}
 	}
 
 	// Cache miss — fetch from DB
+	console.log('[PSL] LeagueCache: MISS for', message.leagueId, message.printDate);
 	const result = await fetchLeagueScoresFromDb(message.leagueId, message.printDate);
 	return result;
 }
@@ -518,6 +520,7 @@ async function handleGetPersonalScore(
 	// Trigger background re-sync if store is stale
 	SolveStore.isStale().then(async (stale) => {
 		if (stale) {
+			console.log('[PSL] SolveStore: stale, re-syncing in background');
 			try {
 				const supabase = getSupabaseClient();
 				const { data } = await supabase

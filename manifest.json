@@ -1,7 +1,7 @@
 {
 	"manifest_version": 3,
 	"name": "Puzzle Scoreboard",
-	"version": "1.0.0",
+	"version": "0.1.3",
 	"description": "Track puzzle solve times across leagues",
 	"permissions": ["identity", "storage"],
 	"host_permissions": ["https://www.nytimes.com/crosswords/*"],
