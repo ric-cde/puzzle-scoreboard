@@ -1,6 +1,7 @@
-import type { MessageRequest, MessageResponse, Solve } from '@shared/types';
+import type { MessageRequest, MessageResponse } from '@shared/types';
 import { validateSolveData, validateLeagueName } from '@shared/validation';
-import { GAMES, LEAGUE_LIMITS } from '@shared/constants';
+import { GAMES, LEAGUE_LIMITS, STORAGE_KEYS } from '@shared/constants';
+import { computeSolvedSameDay } from '@shared/solve-utils';
 import { getSupabaseClient } from './supabase';
 import { signInWithGoogle, signOut, getAuthStatus, getCurrentUserId } from './auth';
 import { bufferSolve } from './buffer';
@@ -67,6 +68,8 @@ async function handleSolveDetected(
 	}
 
 	const supabase = getSupabaseClient();
+	// Compute whether the solve happened on the puzzle's print date (10-B0)
+	const solvedSameDay = computeSolvedSameDay(message.data.printDate, message.data.solvedAt);
 	const { error: dbError } = await supabase.from('solves').upsert(
 		{
 			user_id: userId,
@@ -76,6 +79,7 @@ async function handleSolveDetected(
 			solve_time_seconds: message.data.solveTimeSeconds,
 			aids_used: message.data.aidsUsed,
 			metrics: message.data.metrics ?? {},
+			solved_same_day: solvedSameDay,
 			source: message.data.source,
 			solved_at: message.data.solvedAt,
 		},
@@ -90,8 +94,12 @@ async function handleSolveDetected(
 		return { ok: false, error: dbError.message };
 	}
 
-	// Optimistically append to local SolveStore for instant popup UX (10-A2)
+	// Optimistically append to local SolveStore for instant popup UX (10-A2).
+	// Evict league cache so the popup's next fetch hits DB and picks up the
+	// new solve in the leaderboard. The SolveStore write triggers the popup's
+	// onChanged listener which re-fetches both personal + league scores.
 	await SolveStore.putFromSolveData(message.data, userId);
+	await LeagueSolveCache.clear();
 
 	return { ok: true };
 }
@@ -117,28 +125,25 @@ async function handleGetScores(
 	if (!userId) return { ok: false, error: 'Not signed in' };
 
 	// Try cache first for instant response (10-A4).
-	// Currently we use a single game per request; the popup iterates league games.
-	// For now we fetch for all league games (same as before) and cache per-league.
-	const cached = await LeagueSolveCache.get(message.leagueId, GAMES.NYT_MINI);
+	// The popup passes the selected game from the game picker (10-B2).
+	const cached = await LeagueSolveCache.get(message.leagueId, message.game);
 	if (cached) {
 		const cachedSolves = LeagueSolveCache.filterByDate(cached, message.printDate);
 		if (cachedSolves !== null) {
-			// Serve from cache, then refresh in background
-			console.log('[PSL] LeagueCache: HIT for', message.leagueId, message.printDate);
-			refreshLeagueScoresInBackground(message.leagueId, message.printDate);
+			console.log('[PSL] LeagueCache: HIT for', message.leagueId, message.game, message.printDate);
 			return { ok: true, solves: cachedSolves, members: cached.members };
 		}
 	}
 
-	// Cache miss — fetch from DB
-	console.log('[PSL] LeagueCache: MISS for', message.leagueId, message.printDate);
-	const result = await fetchLeagueScoresFromDb(message.leagueId, message.printDate);
-	return result;
+	// Cache miss — fetch from DB and cache the result
+	console.log('[PSL] LeagueCache: MISS for', message.leagueId, message.game, message.printDate);
+	return fetchLeagueScoresFromDb(message.leagueId, message.game, message.printDate);
 }
 
-/** Fetch league scores from DB and update cache. Returns MessageResponse. */
+/** Fetch league scores for a single game from DB and update cache. */
 async function fetchLeagueScoresFromDb(
 	leagueId: string,
+	game: string,
 	printDate: string,
 ): Promise<MessageResponse> {
 	const supabase = getSupabaseClient();
@@ -150,17 +155,9 @@ async function fetchLeagueScoresFromDb(
 
 	if (membersError) return { ok: false, error: membersError.message };
 
-	const { data: games, error: gamesError } = await supabase
-		.from('league_games')
-		.select('game')
-		.eq('league_id', leagueId);
-
-	if (gamesError) return { ok: false, error: gamesError.message };
-
 	const memberIds = members.map((m) => m.user_id);
-	const gameIds = games.map((g) => g.game);
 
-	if (memberIds.length === 0 || gameIds.length === 0) {
+	if (memberIds.length === 0) {
 		return { ok: true, solves: [], members: members ?? [] };
 	}
 
@@ -168,31 +165,21 @@ async function fetchLeagueScoresFromDb(
 		.from('solves')
 		.select('*')
 		.in('user_id', memberIds)
-		.in('game', gameIds)
+		.eq('game', game)
 		.eq('print_date', printDate);
 
 	if (solvesError) return { ok: false, error: solvesError.message };
 
-	// Update cache for each game (10-A4)
-	for (const game of gameIds) {
-		const gameSolves = (solves ?? []).filter((s: Solve) => s.game === game);
-		await LeagueSolveCache.merge(
-			leagueId,
-			game,
-			gameSolves,
-			members ?? [],
-			{ from: printDate, to: printDate },
-		);
-	}
+	// Update cache (10-A4)
+	await LeagueSolveCache.merge(
+		leagueId,
+		game,
+		solves ?? [],
+		members ?? [],
+		{ from: printDate, to: printDate },
+	);
 
 	return { ok: true, solves: solves ?? [], members: members ?? [] };
-}
-
-/** Background refresh: re-fetch from DB and update cache without blocking the popup. */
-function refreshLeagueScoresInBackground(leagueId: string, printDate: string): void {
-	fetchLeagueScoresFromDb(leagueId, printDate).catch((e) => {
-		console.warn('[PSL] Background league score refresh failed:', e);
-	});
 }
 
 async function handleGetLeagues(): Promise<MessageResponse> {
@@ -440,6 +427,14 @@ async function handleSubscribeGame(
 		await supabase
 			.from('league_games')
 			.upsert(inserts, { onConflict: 'league_id,game', ignoreDuplicates: true });
+	}
+
+	// Append to local subscribed games cache so the game picker updates (10-B2)
+	const cached = await chrome.storage.local.get(STORAGE_KEYS.SUBSCRIBED_GAMES_CACHE);
+	const games = (cached[STORAGE_KEYS.SUBSCRIBED_GAMES_CACHE] as string[] | undefined) ?? [];
+	if (!games.includes(message.game)) {
+		games.push(message.game);
+		await chrome.storage.local.set({ [STORAGE_KEYS.SUBSCRIBED_GAMES_CACHE]: games });
 	}
 
 	return { ok: true };

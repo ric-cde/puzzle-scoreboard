@@ -1,5 +1,5 @@
 ---
-version: 0.1.2
+version: 0.1.3
 createdAt: 2026-03-31
 updatedAt: 2026-04-06
 ---
@@ -8,39 +8,21 @@ updatedAt: 2026-04-06
 
 ## Phase 0: Explore the NYT Mini page — COMPLETE
 
-Ric explored the NYT Mini page DOM, network requests, localStorage, and JS game state to identify viable data sources. Results in `archive/nyt-mini/initial-findings.md`; chosen strategy in `extraction-strategy.md`.
-
 ## Phase 1: Verify the extraction strategy — COMPLETE
-
-Ric ran manual verification steps in the browser console to confirm localStorage structure, MutationObserver behavior, and the combined extraction flow. Results in `archive/nyt-mini/verification-findings.md`.
 
 ## Phase 2: Project scaffolding — COMPLETE
 
-Claude set up the npm project, TypeScript/Vite/CRXJS config, MV3 manifest, stub entry points, placeholder icons, test setup, and environment files. Ric verified the build loads as an unpacked extension in Chrome.
-
 ## Phase 3: Shared types, constants, validation — COMPLETE
-
-Claude created shared types (`SolveData`, `Solve`, `League`, `GameExtractor`, message protocol), constants, validation utilities, and format helpers with 19 unit tests.
 
 ## Phase 4: Supabase setup — COMPLETE
 
-Claude wrote SQL migrations for tables, RLS policies, and helper functions (001–003). Ric created the Supabase project, enabled Google OAuth, configured the Google Cloud Console OAuth client, and ran the migrations.
-
 ## Phase 5: Content script (NYT Mini extractor) — COMPLETE
-
-Claude built the extractor registry, NYT Mini extractor (localStorage key selection, MutationObserver, polling, fallback chain), manual entry prompt, content script entry point, and logging utility. 28 extractor tests + 4 registry tests. Ric verified on live NYT Mini page — solve detection, key selection, and fallback all working correctly.
 
 ## Phase 6: Background service worker — COMPLETE
 
-Claude built the chrome.storage adapter (for Supabase in MV3), Supabase client, Google OAuth auth module (nonce hashing, token exchange), solve buffer with retry, message handler (11 message types), and service worker entry point. 22 tests across buffer, auth, and messages. Ric verified auth flow end-to-end.
-
 ## Phase 7: Popup UI — COMPLETE
 
-Claude built the popup HTML (4 views: loading, sign-in, no-league, scores), CSS, and JS logic (view management, date nav, league CRUD, score rendering). 4 format tests.
-
 ## Phase 7b: Game subscriptions and aid tracking — COMPLETE
-
-Claude added the `user_games` table and RLS policies, changed `used_aid: boolean` to `aids_used: text[]`, updated the extractor to derive aids from `checked`/`revealed` arrays, added `subscribe-game`/`get-subscribed-games` messages, and updated all affected code and tests. Migrations consolidated into clean 001–003.
 
 ## Phase 8: Integration testing — COMPLETE
 
@@ -86,47 +68,69 @@ Ric tested the full flow across two Chrome profiles: solve detection, archive pu
 
 ## Phase 10: Personal scores browsing & stats
 
-### A) Local solve store + caching layer
+### A) Local solve store + caching layer — COMPLETE
 
-Solves are immutable once written — a solve for a given `game + puzzleId` never changes. This means we can aggressively cache personal solves locally and derive personal score, personal best, solve history, and future stats entirely from cache with zero DB calls. League scores (others' data) still require DB but benefit from stale-while-revalidate caching.
+Solves are immutable once written — a solve for a given `game + puzzleId` never changes. This means we can aggressively cache personal solves locally and derive personal score, personal best, solve history, and future stats entirely from cache with zero DB calls. League scores (others' data) still require DB but benefit from caching for the daily leaderboard.
 
 Goal is fast popup UX (instant open, no loading spinner), not cost savings (Supabase free tier is generous). The popup reads from `chrome.storage.local` first, then the background syncs fresh data from DB and notifies the popup if anything changed.
 
-- [ ] 10-A1. **Claude**: Build `SolveStore` module (`src/background/solve-store.ts`). Manages all cached personal solves in `chrome.storage.local` under a single key (map of `{game}_{puzzleId}` → solve record). Methods: `getAll()`, `getByDate(game, date)`, `getBest(game)`, `put(solve)`, `putMany(solves)`, `clear()`. Merges with buffered (unsynced) solves: dedup by `game + puzzleId`, prefer DB record when both exist. This replaces the current `get-personal-score` DB queries — personal score card and future personal stats view read entirely from this store.
-- [ ] 10-A2. **Claude**: Build sync logic in `SolveStore`. Full pull on every sign-in: `SELECT * FROM solves WHERE user_id = $1`, merge with buffer, populate store. On new solve: optimistically append to store (before or after DB write). On sign-out: clear store. Store a `lastSyncedAt` timestamp; on popup open, if stale (>5 min), re-sync in background. (Incremental sync deferred — full pull is <100KB even after years of use.)
-- [ ] 10-A3. **Claude**: Build unified `LeagueSolveCache` module (`src/background/league-cache.ts`). Single cache for all league members' solves, keyed by `{leagueId}_{game}` → `{ solves: Solve[], members: LeagueMemberInfo[], fetchedRange: { from: string, to: string } }`. Serves both the daily leaderboard (filter by date) and stats view (filter by date range). On popup open: show cached immediately, fetch fresh for current date in background, re-render if changed. When stats view requests a wider range, extend `fetchedRange` by fetching only the missing portion. Cache eviction: drop entries older than 30 days on each sync. Evict leagues the user has left.
-- [ ] 10-A4. **Claude**: Wire existing message handlers to use caches. `get-personal-score` → reads from `SolveStore` (zero DB calls). `get-scores` → reads from `LeagueSolveCache`, triggers background refresh. Add a `cache-updated` event (via `chrome.storage.onChanged` or a dedicated message) so the popup can re-render when fresh data arrives.
-- [ ] 10-A5. **Claude**: Add `get-personal-solves` message type — returns the user's full solve history from `SolveStore` (optionally filtered by game and/or date range). This powers the personal stats view.
-- [ ] 10-A6. **Claude**: Personal stats browsing view in popup **(TBD: exact presentation to be designed later — plumbing first)**. Accessible from the personal score card. Shows solve history list, filterable by date range. All data from local `SolveStore`, no DB calls.
-- [ ] 10-A7. **Ric**: Review and test Phase 10-A changes. Verify: popup opens instantly with cached data, scores update in background, sign-in triggers full sync, new solve appears immediately.
+- [x] 10-A1. **Claude**: Build `SolveStore` module (`src/background/solve-store.ts`). Manages all cached personal solves in `chrome.storage.local` under a single key (map of `{game}_{puzzleId}` → solve record). Methods: `getAll()`, `getByDate(game, date)`, `getBest(game)`, `put(solve)`, `putMany(solves)`, `clear()`. Merges with buffered (unsynced) solves: dedup by `game + puzzleId`, prefer DB record when both exist. This replaces the current `get-personal-score` DB queries — personal score card and future personal stats view read entirely from this store.
+- [x] 10-A2. **Claude**: Build sync logic in `SolveStore`. Full pull on every sign-in: `SELECT * FROM solves WHERE user_id = $1`, merge with buffer, populate store. On new solve: optimistically append to store (before or after DB write). On sign-out: clear store. Store a `lastSyncedAt` timestamp; on popup open, if stale (>5 min), re-sync in background. (Incremental sync deferred — full pull is <100KB even after years of use.)
+- [x] 10-A3. **Claude**: Build `LeagueSolveCache` module (`src/background/league-cache.ts`). Caches league members' solves for the daily leaderboard, keyed by `{leagueId}_{game}`. On solve detection: cache is cleared so the next leaderboard fetch hits DB and picks up the new solve. Cache eviction: drop entries older than 30 days. Evict leagues the user has left. League stats (10-B) fetch from DB directly (see 10-B7) since other users may add historical solves at any time.
+- [x] 10-A4. **Claude**: Wire existing message handlers to use caches. `get-personal-score` → reads from `SolveStore` (zero DB calls). `get-scores` → reads from `LeagueSolveCache`, cache miss fetches from DB. Popup listens for `SolveStore` changes via `chrome.storage.onChanged` and re-renders personal score + league scores once when a new solve lands.
+- [x] 10-A5. **Claude**: Add `get-personal-solves` message type — returns the user's full solve history from `SolveStore` (optionally filtered by game and/or date range). This powers the personal stats view.
+- [x] 10-A6. **Claude**: Add `metrics jsonb DEFAULT '{}'` and `solved_same_day boolean NOT NULL DEFAULT false` columns to `solves` table (in existing migration 001). Update `Solve` type, `SolveData` type, `handleSolveDetected`, and extractor interface to pass through metrics. NYT Mini extractor passes `{}` (no extra metrics beyond time).
+- [x] 10-A7. **Ric**: Review and test Phase 10-A changes. Verified: popup opens instantly with cached data, sign-in triggers full sync, new solve appears via storage listener, no infinite refresh loop.
 
-### B) Stats
+### B) Game picker + stats
 
 No materialized stats table needed. Data volumes are small enough (max 30 members × 365 days = ~11K solves/game/year) to fetch raw solves and compute everything client-side. This means adding new stat types or time filters is just a JS change — no migrations, no sync issues.
 
-**Personal stats** are computed from `SolveStore` (already local). **League stats** are computed from a cached fetch of all league members' solves for the requested date range (see 10-B3).
+**Personal stats** are computed from `SolveStore` (already local, zero DB calls). **League stats** are fetched directly from DB for the requested date range (not from `LeagueSolveCache`, since other members may add historical solves at any time — league leaderboard cache is only for single-date daily views).
 
-**Multi-metric support:** `solve_time_seconds` stays as the universal primary metric (every game has a time). A new `metrics jsonb DEFAULT '{}'` column on `solves` stores game-specific additional metrics (e.g., Spelling Bee: `{ "points": 45, "wordsFound": 12, "pangrams": 1 }`). Each game declares its metric keys and display config in constants.
+**Multi-metric support:** `solve_time_seconds` stays as the universal primary metric (every game has a time). The `metrics jsonb` column (added in 10-A6) stores game-specific additional metrics (e.g., Spelling Bee: `{ "points": 45, "wordsFound": 12 }`). Each game declares its metric keys and display config in constants. Stats screens use a stat picker dropdown to select which metric to chart (for NYT Mini, only option is "First Solve" i.e. `solve_time_seconds`).
 
-**Time-range filters:** week, month, year-so-far, 1 year, all-time. Computed client-side from cached solves. Filter is applied before stat computation, so the same stats engine handles all ranges.
+**Charting:** Chart.js (~60KB minified, canvas-based) for all charts. Installed as an npm dependency, bundled by Vite.
 
-- [x] 10-B1. **Ric**: Review and approve the stats approach above (no stats table, all client-side, `metrics jsonb` column for future games). If approved, Claude proceeds with implementation.
-- [ ] 10-B2. **Claude**: Add `metrics jsonb DEFAULT '{}'` and `solved_same_day boolean NOT NULL DEFAULT false` columns to `solves` table. These go into the existing migration 001 (we will wipe the DB and re-run all 3 migrations fresh — no migration 004). Update `Solve` type, `SolveData` type, `handleSolveDetected`, and extractor interface to pass through metrics. NYT Mini extractor passes `{}` (no extra metrics beyond time). No functional change yet — just plumbing for future games.
-- [ ] 10-B3. **Claude**: Build `computeStats()` utility (`src/shared/stats.ts`). Takes an array of solves + a list of user IDs + a date range, returns a stats object. League solve data comes from the unified `LeagueSolveCache` (built in 10-A3). Stats computed (per member and overall):
-    - **Per-member:** fastest time, slowest time, average time, median time, total solves, win count (rank 1 for the day), current win streak, longest win streak, current solve streak (consecutive days), longest solve streak
-    - **Overall:** ties per day, most-improved member **(TBD)**
-    - All filterable by time range (applied before computation). Game-specific metrics from `metrics` jsonb are included in per-member stats when present.
-    - Unit-tested with synthetic solve data covering edge cases (ties, gaps, single-member leagues).
-- [ ] 10-B4. **Claude**: Add `get-league-stats` message type. Accepts `leagueId`, `game`, `dateRange`. Reads from `LeagueSolveCache` (10-A3), runs `computeStats()`, returns result. Default date range is past 7 days (to avoid a large DB call on first click); user can widen via time-range filter.
-- [ ] 10-B5. **Claude**: League stats view in popup **(TBD: exact presentation to be designed later — plumbing first)**. Accessible from league card. Shows stat table/cards and solve-time chart for all members. Filterable by time range.
-- [ ] 10-B6. **Ric**: Review and test Phase 10-B changes.
+**Time-range filters:** last 7 days (default), last 30 days, year so far, last 365 days, all time. Filter is applied before stat computation, so the same stats engine handles all ranges.
 
-### C) Popup behaviour and game selection
+**Generic templates:** Both stats screens must be written as reusable templates that work for any game, not hardcoded to NYT Mini. Game-specific config (metric names, puzzle URL format, stat picker options) comes from constants.
 
-- [ ] 10-C1. **Claude**: Open popup on puzzle completion for all users (not just signed-out). Currently 9-S1 only calls `chrome.action.openPopup()` when the user is not signed in. Expand: after `handleSolveDetected` succeeds (DB write or buffer), always attempt to open the popup. Guard against re-opens: track a set of `game+puzzleId` keys in `chrome.storage.local` (`psl_popup_shown_for`) that have already triggered a popup; skip if already shown. Also store the just-solved game in `chrome.storage.local` (`psl_last_solved_game`) so the popup knows which game to display on open. (May revisit this behaviour in future — e.g. always opening could be useful for some users.)
-- [ ] 10-C2. **Claude**: Add game picker dropdown to the popup (in the signed-in shared header, next to date nav). Dropdown lists only the user's subscribed games. Cache subscribed games list in `chrome.storage.local` — updated on: `subscribe-game` call (append), sign-in sync (full refresh from DB), and popup open if stale (>1 hour). On popup open: default to `psl_last_solved_game` if set (cleared after read), otherwise the game matching the current page (from `CURRENT_PUZZLE_DATE` storage context), otherwise first subscribed game. Changing the dropdown re-fetches personal score and league scores for that game (same as if opening the popup fresh for that game). League cards only show scores for the selected game.
-- [ ] 10-C3. **Claude**: Implement `solved_same_day` computation (column added in 10-B2). Computed at write time using the user's local timezone with a 6-hour grace period: `true` if the solve happens between midnight on `print_date` and 6 AM the following day (a 30-hour window). Background service worker uses `new Date()` (inherits OS timezone) to compare. Used by `computeStats()` for same-day solve streaks and congratulations messages.
-- [ ] 10-C4. Add a "Go to puzzle" link to the date picker in the pop-up. I.e. when browsing previous scores, this button takes you to the matching page for that date. NB NYT mini quizzes are formatted like: https://www.nytimes.com/crosswords/game/mini/${YYYY}/${MM}/${DD} - different matching logic will need to exist for other games. If no known URL / error occurs, default to not showing any link.
+- [x] 10-B1. **Ric**: Review and approve the stats approach above (no stats table, all client-side, `metrics jsonb` column for future games).
+- [ ] 10-B0. **Claude**: Implement `solved_same_day` computation (column added in 10-A6). Computed at write time using the user's local timezone with a 6-hour grace period: `true` if the solve happens between midnight on `print_date` and 6 AM the following day (a 30-hour window). Background service worker uses `new Date()` (inherits OS timezone) to compare. Used by `computePersonalStats()` / `computeLeagueStats()` for solve streaks.
+- [ ] 10-B2. **Claude**: Add game picker dropdown to the popup (in the signed-in shared header, next to date nav). This is a prerequisite for stats views, which are per-game. Dropdown lists only the user's subscribed games. Cache subscribed games list in `chrome.storage.local` — updated on: `subscribe-game` call (append), sign-in sync (full refresh from DB), and popup open if stale (>1 hour). On popup open: default to `psl_last_solved_game` if set (cleared after read), otherwise the game matching the current page (from `CURRENT_PUZZLE_DATE` storage context), otherwise first subscribed game. Changing the dropdown re-fetches personal score and league scores for that game. League cards only show scores for the selected game.
+
+- [ ] 10-B3. **Claude**: Install Chart.js as a dependency. Build a reusable chart wrapper (`src/popup/chart.ts` or similar) that renders a solve-time line/dot chart onto a `<canvas>` element. Accepts data series (one for personal, multiple for league), date labels on X-axis, time on Y-axis. Supports the time-range filter options. Designed to be embedded in both personal and league stats screens.
+
+- [ ] 10-B4. **Claude**: Build `computePersonalStats()` utility (`src/shared/stats.ts`). Takes an array of the user's solves (from `SolveStore`) and returns:
+    - Fastest ever time
+    - Average time
+    - Current solve streak (consecutive days with `solved_same_day === true`)
+    - Longest solve streak
+    - Total solves
+    - Top 10 fastest solves (with date + puzzle ID, for linking to the puzzle)
+    - All filterable by time range (applied before computation).
+    - Unit-tested with synthetic solve data covering edge cases (gaps, single solve, streaks).
+- [ ] 10-B5. **Claude**: Build personal stats screen in popup. Navigated to via a "Your stats" link + chart icon (Lucide `chart-column-increasing`) in the personal score card. "Back to main" link in top left. Contains:
+    - User's default nickname as title
+    - Per subscribed game, a stats card with:
+        - Stat picker dropdown (for NYT Mini: only "First Solve")
+        - Chart.js chart: Y-axis = solve time (seconds), X-axis = dates with solve data. Time-range filter (7d default, 30d, YTD, 365d, all time)
+        - Stat grid: fastest time, average time, current streak, longest streak, total solves
+        - Top 10 fastest times table (ordered fastest first), each row hyperlinked to the relevant puzzle page
+    - All data from local `SolveStore`, zero DB calls. Game picker dropdown (10-B2) included on this screen.
+- [ ] 10-B6. **Claude**: Build `computeLeagueStats()` utility (`src/shared/stats.ts`). Takes an array of all league members' solves + member info + date range, returns:
+    - **Per-member:** fastest time, wins (rank 1 for the day), longest solve streak, attempts, average time, total solves
+    - **Headline stats** (with associated user nickname): fastest ever time, most wins, longest solve streak, longest win streak, ties (count of days where two or more members had the same time)
+    - All filterable by time range. Unit-tested with synthetic data covering ties, gaps, single-member leagues, multi-member edge cases.
+- [ ] 10-B7. **Claude**: Add `get-league-stats` message type. Accepts `leagueId`, `game`, `dateRange`. Fetches all league members' solves for the date range directly from DB (not from `LeagueSolveCache` — other members may add historical solves at any point). Runs `computeLeagueStats()`, returns result. Default date range is past 7 days.
+- [ ] 10-B8. **Claude**: Build league stats screen in popup. Navigated to via a "League stats" link + chart icon in each league card. "Back to main" link in top left. Contains:
+    - Multi-user Chart.js chart: one data series per league member, designed so it's easy to compare times and spot outliers. Time-range filter (same options as personal). Chart filter also applies to the table below.
+    - Headline stat grid (with user nickname next to each): fastest ever time, most wins, longest solve streak, longest win streak, ties
+    - Per-member sortable table: columns for player name, fastest time, wins, longest streak, attempts, average time, total solves. Click any column header to sort ascending/descending.
+    - Game picker dropdown (10-B2) included on this screen.
+- [ ] 10-B9. Add logs on each stats screen to print objects showing all relevant stats for testing/debugging. That is when a user navigates to a stats view (and it finishes loading), object(s) with all stats are printed. When a user changes the filtered date range (and stats are re-computed or fetched), object(s) again are printed to console.
+- [ ] 10-B10. **Ric**: Review and test Phase 10-B changes.
 
 ## Phase 11: Additional Features
 
@@ -134,9 +138,10 @@ No materialized stats table needed. Data volumes are small enough (max 30 member
 
 - [ ] Change create league flow: replace input/button with a 'Create league' button which spawns a league creation screen. Show league limits (constants) for max users, max leagues, etc. Include a list of all available games with selection boxes beside each (to add each game to the league).
 - [ ] Display current league capacity in subdued text next to league title, e.g. 7/8. If league full (8/8), show dark red "League full" in invite code box instead of invite code + invite text.
-- [ ] By default leagues sorted alphabetically. But allow display order of leagues to be re-ordered by a user. If possible: drag to reorder, and order stored locally only per user.
+- [ ] By default leagues sorted alphabetically. New feature: allow display order of leagues to be re-ordered by a user (click and drag).Order stored locally only per user.
 
-- [ ] Discuss whether pop-up date navigation can also navigate the page (i.e. if going back a day to see previous league scores, the current page is also navigated back one calendar day; jump to today also navigates to newest quiz).
+- [ ] 10-C3. **Claude**: Add a "Go to puzzle" link next to the date picker in the popup. When browsing previous scores, this button takes the user to the matching puzzle page for that date. URL format is game-specific (NYT Mini: `https://www.nytimes.com/crosswords/game/mini/YYYY/MM/DD`). Each game declares its URL template in constants. If no known URL format or error, hide the link. (Existing jump to "Today" link should also navigate to newest quiz). Potentially both of these links should simply navigate to the correct URL, while the extension itself then refreshes to the correct date of the page its own (normal method).
+- [ ] 10-C1. **Claude**: Open popup on puzzle completion for all users (not just signed-out). Currently 9-S1 only calls `chrome.action.openPopup()` when the user is not signed in. Expand: after `handleSolveDetected` succeeds (DB write or buffer), always attempt to open the popup. Guard against re-opens: track a set of `game+puzzleId` keys in `chrome.storage.local` (`psl_popup_shown_for`) that have already triggered a popup; skip if already shown. Also store the just-solved game in `chrome.storage.local` (`psl_last_solved_game`) so the popup knows which game to display on open (consumed by 10-B2 game picker). May revisit this behaviour in future.
 
 ## Phase 12: Countdown display + messages
 

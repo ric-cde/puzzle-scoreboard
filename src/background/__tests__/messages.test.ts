@@ -39,6 +39,7 @@ vi.mock('../league-cache', () => ({
 	get: vi.fn().mockResolvedValue(null),
 	merge: vi.fn().mockResolvedValue(undefined),
 	evictLeague: vi.fn().mockResolvedValue(undefined),
+	clear: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { handleMessage } from '../messages';

@@ -4,7 +4,7 @@ import type {
 	League,
 	Solve,
 } from "@shared/types"
-import { STORAGE_KEYS, AID_EMOJI_MAP, GAMES } from "@shared/constants"
+import { STORAGE_KEYS, AID_EMOJI_MAP, GAMES, GAME_CONFIG } from "@shared/constants"
 import { formatTime } from "@shared/format"
 
 // --- Inline SVG icons (Lucide) ---
@@ -83,6 +83,7 @@ let currentUser: { id: string; email: string; display_name: string } | null =
 	null
 let leagues: League[] = []
 let currentDate: string = getTodayStr()
+let currentGame: string = GAMES.NYT_MINI
 /** Track which cog dropdown is open so we can close it */
 let openDropdown: HTMLElement | null = null
 
@@ -167,6 +168,66 @@ jumpTodayBtn.addEventListener("click", () => {
 	setGlobalDate(getTodayStr())
 })
 
+// --- Game picker (10-B2) ---
+
+const gamePickerRow = document.getElementById("game-picker-row")!
+const gamePicker = document.getElementById("game-picker") as HTMLSelectElement
+
+/** Load the user's subscribed games, populate the dropdown, and set currentGame. */
+async function loadGamePicker(): Promise<void> {
+	const cached = await chrome.storage.local.get([
+		STORAGE_KEYS.SUBSCRIBED_GAMES_CACHE,
+		STORAGE_KEYS.SUBSCRIBED_GAMES_CACHED_AT,
+		STORAGE_KEYS.LAST_SOLVED_GAME,
+	])
+
+	let games = (cached[STORAGE_KEYS.SUBSCRIBED_GAMES_CACHE] as string[] | undefined) ?? []
+	const cachedAt = (cached[STORAGE_KEYS.SUBSCRIBED_GAMES_CACHED_AT] as number | undefined) ?? 0
+	const lastSolvedGame = (cached[STORAGE_KEYS.LAST_SOLVED_GAME] as string | undefined) ?? null
+
+	// Refresh from DB if cache is stale (>1 hour) or empty
+	if (games.length === 0 || Date.now() - cachedAt > 60 * 60 * 1000) {
+		const result = await sendMessage({ type: "get-subscribed-games" })
+		if (result.ok && result.games) {
+			games = result.games.map((g) => g.game)
+			await chrome.storage.local.set({
+				[STORAGE_KEYS.SUBSCRIBED_GAMES_CACHE]: games,
+				[STORAGE_KEYS.SUBSCRIBED_GAMES_CACHED_AT]: Date.now(),
+			})
+		}
+	}
+
+	// Fall back to NYT Mini if nothing subscribed
+	if (games.length === 0) games = [GAMES.NYT_MINI]
+
+	// Pick default game: last-solved > first subscribed
+	if (lastSolvedGame && games.includes(lastSolvedGame)) {
+		currentGame = lastSolvedGame
+		// Consume the key so it doesn't persist across popup opens
+		chrome.storage.local.remove(STORAGE_KEYS.LAST_SOLVED_GAME)
+	} else {
+		currentGame = games[0]
+	}
+
+	// Populate dropdown
+	gamePicker.innerHTML = ""
+	for (const game of games) {
+		const opt = document.createElement("option")
+		opt.value = game
+		opt.textContent = GAME_CONFIG[game]?.displayName ?? game
+		gamePicker.appendChild(opt)
+	}
+	gamePicker.value = currentGame
+
+	// Only show picker when there are 2+ games
+	gamePickerRow.classList.toggle("hidden", games.length <= 1)
+}
+
+gamePicker.addEventListener("change", () => {
+	currentGame = gamePicker.value
+	doScoreRefresh()
+})
+
 // Close cog dropdown on outside click
 document.addEventListener("click", (e) => {
 	if (openDropdown && !(e.target as HTMLElement).closest(".league-header")) {
@@ -206,6 +267,9 @@ async function init(): Promise<void> {
 
 /** After sign-in, check if the user has a default nickname. If not, prompt. */
 async function checkNicknameThenLoadLeagues(): Promise<void> {
+	// Load game picker before leagues so currentGame is set (10-B2)
+	await loadGamePicker()
+
 	try {
 		const stored = await chrome.storage.local.get(STORAGE_KEYS.DEFAULT_NICKNAME)
 		if (stored[STORAGE_KEYS.DEFAULT_NICKNAME]) {
@@ -293,7 +357,7 @@ async function loadPersonalScore(): Promise<void> {
 
 	const result = await sendMessage({
 		type: "get-personal-score",
-		game: GAMES.NYT_MINI,
+		game: currentGame,
 		printDate: currentDate,
 	})
 
@@ -573,6 +637,7 @@ async function loadScores(
 	const result = await sendMessage({
 		type: "get-scores",
 		leagueId: league.id,
+		game: currentGame,
 		printDate: dateStr,
 	})
 
@@ -647,7 +712,9 @@ function renderAidEmojis(solve: Solve): string {
 		.join("")
 }
 
-function refreshAllLeagueScores(): void {
+/** Refresh all league score tables.
+ *  @param showLoading — show "Loading..." placeholder (true for user nav, false for cache updates to avoid jitter) */
+function refreshAllLeagueScores(showLoading = true): void {
 	for (const league of leagues) {
 		const card = document.querySelector(
 			`.league-card[data-league-id="${league.id}"]`,
@@ -656,8 +723,10 @@ function refreshAllLeagueScores(): void {
 
 		const wrapper = card.querySelector(".score-table-wrapper") as HTMLElement
 		if (wrapper) {
-			wrapper.innerHTML =
-				'<p style="color:#999;font-size:12px">Loading...</p>'
+			if (showLoading) {
+				wrapper.innerHTML =
+					'<p style="color:#999;font-size:12px">Loading...</p>'
+			}
 			loadScores(league, currentDate, wrapper)
 		}
 	}
@@ -824,16 +893,16 @@ document.getElementById("btn-join-league-2")!.addEventListener("click", () => {
 	)
 })
 
-// --- Cache-updated listener (10-A4) ---
-// When the background worker updates SolveStore or LeagueSolveCache,
-// re-render the popup so fresh data appears without requiring a reopen.
+// --- Solve-detected listener (10-A4) ---
+// When a new solve lands in SolveStore (written by the background worker after
+// detection + DB write), refresh the popup once: personal score card + league
+// leaderboards. The background also clears the league cache, so league fetches
+// hit DB and pick up the new solve.
 chrome.storage.onChanged.addListener((changes, area) => {
 	if (area !== "local" || !currentUser) return
 	if (STORAGE_KEYS.SOLVE_STORE in changes) {
 		loadPersonalScore()
-	}
-	if (STORAGE_KEYS.LEAGUE_SOLVE_CACHE in changes) {
-		refreshAllLeagueScores()
+		refreshAllLeagueScores(false)
 	}
 })
 

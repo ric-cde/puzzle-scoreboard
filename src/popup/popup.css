@@ -325,6 +325,30 @@ input[type="text"]:focus {
 	font-size: 12px;
 }
 
+/* Game picker */
+.game-picker-row {
+	margin-bottom: 8px;
+}
+
+.game-picker-row select {
+	width: 100%;
+	padding: 6px 10px;
+	border: 1px solid #ddd;
+	border-radius: 6px;
+	font-size: 13px;
+	font-weight: 500;
+	color: #333;
+	background: #fff;
+	cursor: pointer;
+	transition: border-color 0.15s;
+}
+
+.game-picker-row select:focus {
+	outline: none;
+	border-color: #4a6cf7;
+	box-shadow: 0 0 0 2px rgba(74, 108, 247, 0.1);
+}
+
 /* Date picker */
 .date-nav {
 	display: flex;

@@ -84,7 +84,7 @@ export type MessageRequest =
 	| { type: 'get-auth-status' }
 	| { type: 'sign-in' }
 	| { type: 'sign-out' }
-	| { type: 'get-scores'; leagueId: string; printDate: string }
+	| { type: 'get-scores'; leagueId: string; game: string; printDate: string }
 	| { type: 'get-leagues' }
 	| { type: 'create-league'; name: string }
 	| { type: 'join-league'; inviteCode: string }

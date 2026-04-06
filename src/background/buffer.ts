@@ -1,5 +1,6 @@
 import { STORAGE_KEYS } from '@shared/constants';
 import type { SolveData } from '@shared/types';
+import { computeSolvedSameDay } from '@shared/solve-utils';
 import { getSupabaseClient } from './supabase';
 import { getCurrentUserId } from './auth';
 
@@ -37,6 +38,7 @@ export async function flushSolveBuffer(): Promise<void> {
 				solve_time_seconds: solve.solveTimeSeconds,
 				aids_used: solve.aidsUsed,
 				metrics: solve.metrics ?? {},
+				solved_same_day: computeSolvedSameDay(solve.printDate, solve.solvedAt),
 				source: solve.source,
 				solved_at: solve.solvedAt,
 			},

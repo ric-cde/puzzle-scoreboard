@@ -2,6 +2,14 @@ export const GAMES = {
 	NYT_MINI: 'nyt-mini',
 } as const;
 
+/** Display names and game-specific config for each supported game. */
+export const GAME_CONFIG: Record<string, { displayName: string; puzzleUrlTemplate?: string }> = {
+	[GAMES.NYT_MINI]: {
+		displayName: 'NYT Mini',
+		puzzleUrlTemplate: 'https://www.nytimes.com/crosswords/game/mini/{YYYY}/{MM}/{DD}',
+	},
+};
+
 export const STORAGE_KEYS = {
 	SOLVE_BUFFER: 'psl_solve_buffer',
 	AUTH_SESSION: 'psl_auth_session',
@@ -10,6 +18,9 @@ export const STORAGE_KEYS = {
 	SOLVE_STORE: 'psl_solve_store',
 	SOLVE_STORE_SYNCED_AT: 'psl_solve_store_synced_at',
 	LEAGUE_SOLVE_CACHE: 'psl_league_solve_cache',
+	SUBSCRIBED_GAMES_CACHE: 'psl_subscribed_games',
+	SUBSCRIBED_GAMES_CACHED_AT: 'psl_subscribed_games_cached_at',
+	LAST_SOLVED_GAME: 'psl_last_solved_game',
 } as const;
 
 /** Per-game aid → emoji + tooltip label mapping */
