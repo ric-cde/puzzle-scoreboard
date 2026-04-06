@@ -9,6 +9,7 @@ function validSolve(overrides: Partial<SolveData> = {}): SolveData {
 		printDate: '2024-08-02',
 		solveTimeSeconds: 45,
 		aidsUsed: [],
+		metrics: {},
 		solvedAt: '2024-08-02T12:00:00Z',
 		source: 'auto',
 		...overrides,

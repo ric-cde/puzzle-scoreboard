@@ -95,6 +95,7 @@ export function showManualEntryPrompt(
 			printDate,
 			solveTimeSeconds: seconds,
 			aidsUsed: [],
+			metrics: {},
 			solvedAt: new Date().toISOString(),
 			source: 'manual',
 		};

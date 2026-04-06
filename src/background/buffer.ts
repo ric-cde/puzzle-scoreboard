@@ -36,6 +36,7 @@ export async function flushSolveBuffer(): Promise<void> {
 				print_date: solve.printDate,
 				solve_time_seconds: solve.solveTimeSeconds,
 				aids_used: solve.aidsUsed,
+				metrics: solve.metrics ?? {},
 				source: solve.source,
 				solved_at: solve.solvedAt,
 			},

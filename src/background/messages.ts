@@ -1,9 +1,11 @@
-import type { MessageRequest, MessageResponse } from '@shared/types';
+import type { MessageRequest, MessageResponse, Solve } from '@shared/types';
 import { validateSolveData, validateLeagueName } from '@shared/validation';
 import { GAMES, LEAGUE_LIMITS } from '@shared/constants';
 import { getSupabaseClient } from './supabase';
 import { signInWithGoogle, signOut, getAuthStatus, getCurrentUserId } from './auth';
 import { bufferSolve } from './buffer';
+import * as SolveStore from './solve-store';
+import * as LeagueSolveCache from './league-cache';
 
 export async function handleMessage(
 	message: MessageRequest,
@@ -42,6 +44,8 @@ export async function handleMessage(
 			return handleSetNickname(message);
 		case 'get-personal-score':
 			return handleGetPersonalScore(message);
+		case 'get-personal-solves':
+			return handleGetPersonalSolves(message);
 		default:
 			return { ok: false, error: 'Unknown message type' };
 	}
@@ -71,6 +75,7 @@ async function handleSolveDetected(
 			print_date: message.data.printDate,
 			solve_time_seconds: message.data.solveTimeSeconds,
 			aids_used: message.data.aidsUsed,
+			metrics: message.data.metrics ?? {},
 			source: message.data.source,
 			solved_at: message.data.solvedAt,
 		},
@@ -80,8 +85,13 @@ async function handleSolveDetected(
 	if (dbError) {
 		console.warn('[PSL] Failed to insert solve:', dbError.message);
 		await bufferSolve(message.data);
+		// Still optimistically cache locally so popup shows it (10-A2)
+		await SolveStore.putFromSolveData(message.data, userId);
 		return { ok: false, error: dbError.message };
 	}
+
+	// Optimistically append to local SolveStore for instant popup UX (10-A2)
+	await SolveStore.putFromSolveData(message.data, userId);
 
 	return { ok: true };
 }
@@ -106,21 +116,42 @@ async function handleGetScores(
 	const userId = await getCurrentUserId();
 	if (!userId) return { ok: false, error: 'Not signed in' };
 
+	// Try cache first for instant response (10-A4).
+	// Currently we use a single game per request; the popup iterates league games.
+	// For now we fetch for all league games (same as before) and cache per-league.
+	const cached = await LeagueSolveCache.get(message.leagueId, GAMES.NYT_MINI);
+	if (cached) {
+		const cachedSolves = LeagueSolveCache.filterByDate(cached, message.printDate);
+		if (cachedSolves !== null) {
+			// Serve from cache, then refresh in background
+			refreshLeagueScoresInBackground(message.leagueId, message.printDate);
+			return { ok: true, solves: cachedSolves, members: cached.members };
+		}
+	}
+
+	// Cache miss — fetch from DB
+	const result = await fetchLeagueScoresFromDb(message.leagueId, message.printDate);
+	return result;
+}
+
+/** Fetch league scores from DB and update cache. Returns MessageResponse. */
+async function fetchLeagueScoresFromDb(
+	leagueId: string,
+	printDate: string,
+): Promise<MessageResponse> {
 	const supabase = getSupabaseClient();
 
-	// Get league members with nicknames
 	const { data: members, error: membersError } = await supabase
 		.from('league_members')
 		.select('user_id, nickname')
-		.eq('league_id', message.leagueId);
+		.eq('league_id', leagueId);
 
 	if (membersError) return { ok: false, error: membersError.message };
 
-	// Get league game IDs
 	const { data: games, error: gamesError } = await supabase
 		.from('league_games')
 		.select('game')
-		.eq('league_id', message.leagueId);
+		.eq('league_id', leagueId);
 
 	if (gamesError) return { ok: false, error: gamesError.message };
 
@@ -136,11 +167,30 @@ async function handleGetScores(
 		.select('*')
 		.in('user_id', memberIds)
 		.in('game', gameIds)
-		.eq('print_date', message.printDate);
+		.eq('print_date', printDate);
 
 	if (solvesError) return { ok: false, error: solvesError.message };
 
+	// Update cache for each game (10-A4)
+	for (const game of gameIds) {
+		const gameSolves = (solves ?? []).filter((s: Solve) => s.game === game);
+		await LeagueSolveCache.merge(
+			leagueId,
+			game,
+			gameSolves,
+			members ?? [],
+			{ from: printDate, to: printDate },
+		);
+	}
+
 	return { ok: true, solves: solves ?? [], members: members ?? [] };
+}
+
+/** Background refresh: re-fetch from DB and update cache without blocking the popup. */
+function refreshLeagueScoresInBackground(leagueId: string, printDate: string): void {
+	fetchLeagueScoresFromDb(leagueId, printDate).catch((e) => {
+		console.warn('[PSL] Background league score refresh failed:', e);
+	});
 }
 
 async function handleGetLeagues(): Promise<MessageResponse> {
@@ -286,6 +336,9 @@ async function handleLeaveLeague(
 
 	if (error) return { ok: false, error: error.message };
 
+	// Evict league cache since user left (10-A4)
+	await LeagueSolveCache.evictLeague(message.leagueId);
+
 	return { ok: true };
 }
 
@@ -314,6 +367,9 @@ async function handleDeleteLeague(
 		.eq('id', message.leagueId);
 
 	if (error) return { ok: false, error: error.message };
+
+	// Evict league cache since league was deleted (10-A4)
+	await LeagueSolveCache.evictLeague(message.leagueId);
 
 	return { ok: true };
 }
@@ -453,35 +509,53 @@ async function handleGetPersonalScore(
 	const userId = await getCurrentUserId();
 	if (!userId) return { ok: false, error: 'Not signed in' };
 
-	const supabase = getSupabaseClient();
-
-	// Fetch today's solve and all-time best in parallel
-	const [solveResult, bestResult] = await Promise.all([
-		supabase
-			.from('solves')
-			.select('*')
-			.eq('user_id', userId)
-			.eq('game', message.game)
-			.eq('print_date', message.printDate)
-			.maybeSingle(),
-		supabase
-			.from('solves')
-			.select('solve_time_seconds')
-			.eq('user_id', userId)
-			.eq('game', message.game)
-			.order('solve_time_seconds', { ascending: true })
-			.limit(1)
-			.maybeSingle(),
+	// Read from local SolveStore — zero DB calls (10-A4)
+	const [solve, best] = await Promise.all([
+		SolveStore.getByDate(message.game, message.printDate),
+		SolveStore.getBest(message.game),
 	]);
 
-	if (solveResult.error) return { ok: false, error: solveResult.error.message };
-	if (bestResult.error) return { ok: false, error: bestResult.error.message };
+	// Trigger background re-sync if store is stale
+	SolveStore.isStale().then(async (stale) => {
+		if (stale) {
+			try {
+				const supabase = getSupabaseClient();
+				const { data } = await supabase
+					.from('solves')
+					.select('*')
+					.eq('user_id', userId);
+				await SolveStore.syncFromDb(data ?? [], userId);
+			} catch (e) {
+				console.warn('[PSL] Background SolveStore re-sync failed:', e);
+			}
+		}
+	});
 
 	return {
 		ok: true,
 		personalScore: {
-			solve: solveResult.data ?? null,
-			bestTime: bestResult.data?.solve_time_seconds ?? null,
+			solve: solve,
+			bestTime: best?.solve_time_seconds ?? null,
 		},
 	};
+}
+
+async function handleGetPersonalSolves(
+	message: Extract<MessageRequest, { type: 'get-personal-solves' }>,
+): Promise<MessageResponse> {
+	const userId = await getCurrentUserId();
+	if (!userId) return { ok: false, error: 'Not signed in' };
+
+	// Read entirely from local SolveStore — zero DB calls (10-A5)
+	let solves = await SolveStore.getAll(message.game);
+
+	// Apply date range filter if provided
+	if (message.dateFrom) {
+		solves = solves.filter((s) => s.print_date >= message.dateFrom!);
+	}
+	if (message.dateTo) {
+		solves = solves.filter((s) => s.print_date <= message.dateTo!);
+	}
+
+	return { ok: true, solves };
 }

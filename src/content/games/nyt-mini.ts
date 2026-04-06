@@ -212,6 +212,7 @@ function stateToSolveData(state: NytMiniState): SolveData {
 		printDate: state.printDate,
 		solveTimeSeconds: state.data.firstSolve,
 		aidsUsed: deriveAidsUsed(state.data),
+		metrics: {},
 		solvedAt: state.data.firstSolveDate,
 		source: 'auto',
 	};
@@ -353,6 +354,7 @@ export function createNytMiniExtractor(): GameExtractor {
 								printDate: urlDate ?? new Date().toISOString().slice(0, 10),
 								solveTimeSeconds: 0,
 								aidsUsed: [],
+								metrics: {},
 								solvedAt: new Date().toISOString(),
 								source: 'manual',
 							});

@@ -24,6 +24,21 @@ vi.mock('../auth', () => ({
 
 vi.mock('../buffer', () => ({
 	bufferSolve: vi.fn().mockResolvedValue(undefined),
+	getBufferedSolves: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock('../solve-store', () => ({
+	putFromSolveData: vi.fn().mockResolvedValue(undefined),
+	getByDate: vi.fn().mockResolvedValue(null),
+	getBest: vi.fn().mockResolvedValue(null),
+	getAll: vi.fn().mockResolvedValue([]),
+	isStale: vi.fn().mockResolvedValue(false),
+}));
+
+vi.mock('../league-cache', () => ({
+	get: vi.fn().mockResolvedValue(null),
+	merge: vi.fn().mockResolvedValue(undefined),
+	evictLeague: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { handleMessage } from '../messages';
@@ -47,6 +62,7 @@ describe('handleMessage', () => {
 				printDate: '2024-08-02',
 				solveTimeSeconds: 45,
 				aidsUsed: [],
+				metrics: {},
 				solvedAt: '2024-08-02T12:00:00Z',
 				source: 'auto',
 			},
@@ -65,6 +81,7 @@ describe('handleMessage', () => {
 				printDate: '2024-08-02',
 				solveTimeSeconds: 45,
 				aidsUsed: [],
+				metrics: {},
 				solvedAt: '2024-08-02T12:00:00Z',
 				source: 'auto',
 			},

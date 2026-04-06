@@ -6,6 +6,7 @@ export interface SolveData {
 	printDate: string;
 	solveTimeSeconds: number;
 	aidsUsed: string[];
+	metrics: Record<string, unknown>;
 	solvedAt: string;
 	source: 'auto' | 'manual';
 }
@@ -20,6 +21,8 @@ export interface Solve {
 	print_date: string;
 	solve_time_seconds: number;
 	aids_used: string[];
+	metrics: Record<string, unknown>;
+	solved_same_day: boolean;
 	source: string;
 	solved_at: string;
 	created_at: string;
@@ -92,7 +95,8 @@ export type MessageRequest =
 	| { type: 'get-subscribed-games' }
 	| { type: 'rename-league'; leagueId: string; name: string }
 	| { type: 'set-nickname'; leagueId: string; nickname: string }
-	| { type: 'get-personal-score'; game: string; printDate: string };
+	| { type: 'get-personal-score'; game: string; printDate: string }
+	| { type: 'get-personal-solves'; game?: string; dateFrom?: string; dateTo?: string };
 
 export interface PersonalScore {
 	solve: Solve | null;

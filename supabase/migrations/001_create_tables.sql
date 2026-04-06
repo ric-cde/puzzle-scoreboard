@@ -6,6 +6,8 @@ create table solves (
 	print_date date not null,
 	solve_time_seconds integer not null,
 	aids_used text[] not null default '{}',
+	metrics jsonb not null default '{}',
+	solved_same_day boolean not null default false,
 	source text not null default 'auto',
 	solved_at timestamptz not null,
 	created_at timestamptz not null default now(),

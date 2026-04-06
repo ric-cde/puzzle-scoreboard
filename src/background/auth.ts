@@ -1,5 +1,7 @@
 import { getSupabaseClient } from './supabase';
 import { flushSolveBuffer } from './buffer';
+import * as SolveStore from './solve-store';
+import * as LeagueSolveCache from './league-cache';
 
 async function sha256(message: string): Promise<string> {
 	const encoder = new TextEncoder();
@@ -67,6 +69,18 @@ export async function signInWithGoogle(): Promise<{ ok: true; user: { id: string
 		// Flush any buffered solves now that we're signed in
 		await flushSolveBuffer();
 
+		// Full-pull sync: populate SolveStore with all user's solves from DB,
+		// merged with any remaining buffered solves (10-A2)
+		try {
+			const { data: dbSolves } = await supabase
+				.from('solves')
+				.select('*')
+				.eq('user_id', data.user.id);
+			await SolveStore.syncFromDb(dbSolves ?? [], data.user.id);
+		} catch (e) {
+			console.warn('[PSL] SolveStore sync failed on sign-in:', e);
+		}
+
 		return {
 			ok: true,
 			user: {
@@ -84,6 +98,9 @@ export async function signOut(): Promise<{ ok: boolean; error?: string }> {
 	const supabase = getSupabaseClient();
 	const { error } = await supabase.auth.signOut();
 	if (error) return { ok: false, error: error.message };
+	// Clear local caches on sign-out (10-A2)
+	await SolveStore.clear();
+	await LeagueSolveCache.clear();
 	return { ok: true };
 }
 

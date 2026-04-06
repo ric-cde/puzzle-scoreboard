@@ -7,6 +7,9 @@ export const STORAGE_KEYS = {
 	AUTH_SESSION: 'psl_auth_session',
 	CURRENT_PUZZLE_DATE: 'psl_current_puzzle_date',
 	DEFAULT_NICKNAME: 'psl_default_nickname',
+	SOLVE_STORE: 'psl_solve_store',
+	SOLVE_STORE_SYNCED_AT: 'psl_solve_store_synced_at',
+	LEAGUE_SOLVE_CACHE: 'psl_league_solve_cache',
 } as const;
 
 /** Per-game aid → emoji + tooltip label mapping */
