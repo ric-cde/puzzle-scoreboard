@@ -6,6 +6,8 @@ import type {
 } from "@shared/types"
 import { STORAGE_KEYS, AID_EMOJI_MAP, GAMES, GAME_CONFIG } from "@shared/constants"
 import { formatTime } from "@shared/format"
+import { createPersonalStatsView } from "./stats-personal"
+import { createLeagueStatsView } from "./stats-league"
 
 // --- Inline SVG icons (Lucide) ---
 
@@ -23,6 +25,9 @@ const ICON_USER = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" s
 const ICON_TRASH = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`
 
 const ICON_LOG_OUT = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>`
+
+// Stats icon (Lucide chart-column-increasing)
+const ICON_CHART = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 17V9"/><path d="M18 17V5"/><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 17v-3"/></svg>`
 
 // --- Helpers ---
 
@@ -63,6 +68,8 @@ const views = {
 	nickname: document.getElementById("view-nickname")!,
 	noLeague: document.getElementById("view-no-league")!,
 	scores: document.getElementById("view-scores")!,
+	personalStats: document.getElementById("view-personal-stats")!,
+	leagueStats: document.getElementById("view-league-stats")!,
 }
 
 /** Shared signed-in chrome (header, personal score, date nav).
@@ -70,10 +77,15 @@ const views = {
 const signedInShared = document.getElementById("signed-in-shared")!
 
 function showView(view: keyof typeof views): void {
+	// Destroy any active stats view when navigating away
+	if (activeStatsView) {
+		activeStatsView.destroy()
+		activeStatsView = null
+	}
 	for (const [key, el] of Object.entries(views)) {
 		el.classList.toggle("hidden", key !== view)
 	}
-	// Show shared signed-in header for the two authenticated views
+	// Show shared signed-in header for the two main authenticated views
 	signedInShared.classList.toggle("hidden", view !== "noLeague" && view !== "scores")
 }
 
@@ -84,8 +96,11 @@ let currentUser: { id: string; email: string; display_name: string } | null =
 let leagues: League[] = []
 let currentDate: string = getTodayStr()
 let currentGame: string = GAMES.NYT_MINI
+let subscribedGames: string[] = [GAMES.NYT_MINI]
 /** Track which cog dropdown is open so we can close it */
 let openDropdown: HTMLElement | null = null
+/** Active stats view cleanup handle */
+let activeStatsView: { destroy: () => void } | null = null
 
 // --- Smart debounce for date navigation ---
 // First click fires instantly and starts a cooldown. Subsequent clicks during
@@ -171,6 +186,7 @@ jumpTodayBtn.addEventListener("click", () => {
 // --- Game picker (10-B2) ---
 
 const gamePickerRow = document.getElementById("game-picker-row")!
+const gameLabel = document.getElementById("game-label")!
 const gamePicker = document.getElementById("game-picker") as HTMLSelectElement
 
 /** Load the user's subscribed games, populate the dropdown, and set currentGame. */
@@ -199,6 +215,7 @@ async function loadGamePicker(): Promise<void> {
 
 	// Fall back to NYT Mini if nothing subscribed
 	if (games.length === 0) games = [GAMES.NYT_MINI]
+	subscribedGames = games
 
 	// Pick default game: last-solved > first subscribed
 	if (lastSolvedGame && games.includes(lastSolvedGame)) {
@@ -209,18 +226,25 @@ async function loadGamePicker(): Promise<void> {
 		currentGame = games[0]
 	}
 
-	// Populate dropdown
-	gamePicker.innerHTML = ""
-	for (const game of games) {
-		const opt = document.createElement("option")
-		opt.value = game
-		opt.textContent = GAME_CONFIG[game]?.displayName ?? game
-		gamePicker.appendChild(opt)
+	if (games.length <= 1) {
+		// Single game: show label with icon instead of dropdown
+		const config = GAME_CONFIG[currentGame]
+		gameLabel.innerHTML = `<span class="game-icon">${config?.icon ?? '🧩'}</span> ${escapeHtml(config?.displayName ?? currentGame)}`
+		gameLabel.classList.remove("hidden")
+		gamePicker.classList.add("hidden")
+	} else {
+		// Multiple games: show dropdown
+		gameLabel.classList.add("hidden")
+		gamePicker.classList.remove("hidden")
+		gamePicker.innerHTML = ""
+		for (const game of games) {
+			const opt = document.createElement("option")
+			opt.value = game
+			opt.textContent = GAME_CONFIG[game]?.displayName ?? game
+			gamePicker.appendChild(opt)
+		}
+		gamePicker.value = currentGame
 	}
-	gamePicker.value = currentGame
-
-	// Only show picker when there are 2+ games
-	gamePickerRow.classList.toggle("hidden", games.length <= 1)
 }
 
 gamePicker.addEventListener("change", () => {
@@ -370,6 +394,15 @@ async function loadPersonalScore(): Promise<void> {
 	scoreEl.textContent = solve ? formatTime(solve.solve_time_seconds) : "—"
 	bestEl.textContent = bestTime !== null ? formatTime(bestTime) : "—"
 	card.classList.remove("hidden")
+
+	// Add "Your stats" link if not already present
+	if (!card.querySelector(".stats-link")) {
+		const link = document.createElement("button")
+		link.className = "stats-link"
+		link.innerHTML = `${ICON_CHART} Your stats`
+		link.addEventListener("click", () => openPersonalStats())
+		card.appendChild(link)
+	}
 }
 
 // --- Rendering ---
@@ -411,6 +444,13 @@ async function renderLeagues(): Promise<void> {
 		tableWrapper.innerHTML =
 			'<p style="color:#999;font-size:12px">Loading scores...</p>'
 		card.appendChild(tableWrapper)
+
+		// League stats link
+		const statsLink = document.createElement("button")
+		statsLink.className = "stats-link"
+		statsLink.innerHTML = `${ICON_CHART} League stats`
+		statsLink.addEventListener("click", () => openLeagueStats(league))
+		card.appendChild(statsLink)
 
 		// Invite section (owner only)
 		if (currentUser && league.owner_id === currentUser.id) {
@@ -730,6 +770,60 @@ function refreshAllLeagueScores(showLoading = true): void {
 			loadScores(league, currentDate, wrapper)
 		}
 	}
+}
+
+// --- Stats navigation (10-B5, 10-B8) ---
+
+async function openPersonalStats(): Promise<void> {
+	const result = await sendMessage({ type: "get-personal-solves", game: currentGame })
+	if (!result.ok || !result.solves) return
+
+	const stored = await chrome.storage.local.get(STORAGE_KEYS.DEFAULT_NICKNAME)
+	const nickname = (stored[STORAGE_KEYS.DEFAULT_NICKNAME] as string | undefined) ?? ""
+
+	showView("personalStats")
+	activeStatsView = createPersonalStatsView(views.personalStats, {
+		allSolves: result.solves,
+		game: currentGame,
+		games: subscribedGames,
+		nickname: nickname === "__skipped__" ? "" : nickname,
+		onGameChange: (game) => {
+			currentGame = game
+			gamePicker.value = game
+			openPersonalStats()
+		},
+		onBack: () => {
+			showView("scores")
+			doScoreRefresh()
+		},
+	})
+}
+
+async function openLeagueStats(league: League): Promise<void> {
+	const result = await sendMessage({
+		type: "get-league-stats",
+		leagueId: league.id,
+		game: currentGame,
+	})
+	if (!result.ok || !result.solves || !result.members) return
+
+	showView("leagueStats")
+	activeStatsView = createLeagueStatsView(views.leagueStats, {
+		allSolves: result.solves,
+		members: result.members,
+		game: currentGame,
+		games: subscribedGames,
+		leagueName: league.name,
+		onGameChange: (game) => {
+			currentGame = game
+			gamePicker.value = game
+			openLeagueStats(league)
+		},
+		onBack: () => {
+			showView("scores")
+			doScoreRefresh()
+		},
+	})
 }
 
 // --- Actions ---

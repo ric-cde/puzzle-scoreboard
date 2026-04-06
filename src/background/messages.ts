@@ -47,6 +47,8 @@ export async function handleMessage(
 			return handleGetPersonalScore(message);
 		case 'get-personal-solves':
 			return handleGetPersonalSolves(message);
+		case 'get-league-stats':
+			return handleGetLeagueStats(message);
 		default:
 			return { ok: false, error: 'Unknown message type' };
 	}
@@ -556,4 +558,39 @@ async function handleGetPersonalSolves(
 	}
 
 	return { ok: true, solves };
+}
+
+/** Fetch all league members' solves for a game directly from DB (10-B7).
+ *  Returns raw solves + members + computed stats for the stats screen. */
+async function handleGetLeagueStats(
+	message: Extract<MessageRequest, { type: 'get-league-stats' }>,
+): Promise<MessageResponse> {
+	const userId = await getCurrentUserId();
+	if (!userId) return { ok: false, error: 'Not signed in' };
+
+	const supabase = getSupabaseClient();
+
+	const { data: members, error: membersError } = await supabase
+		.from('league_members')
+		.select('user_id, nickname')
+		.eq('league_id', message.leagueId);
+
+	if (membersError) return { ok: false, error: membersError.message };
+
+	const memberIds = members.map((m) => m.user_id);
+	if (memberIds.length === 0) {
+		return { ok: true, solves: [], members: members ?? [] };
+	}
+
+	// Fetch all solves for this game — no date filter. Filtering is done
+	// client-side in the stats screen for instant time-range switching.
+	const { data: solves, error: solvesError } = await supabase
+		.from('solves')
+		.select('*')
+		.in('user_id', memberIds)
+		.eq('game', message.game);
+
+	if (solvesError) return { ok: false, error: solvesError.message };
+
+	return { ok: true, solves: solves ?? [], members: members ?? [] };
 }

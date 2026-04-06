@@ -542,3 +542,180 @@ input[type="date"] {
 	margin-top: 10px;
 	flex-wrap: wrap;
 }
+
+/* Game label (shown when only 1 subscribed game) */
+.game-label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+	font-weight: 500;
+	color: #555;
+}
+
+.game-label .game-icon {
+	font-size: 15px;
+}
+
+/* Stats link in cards */
+.stats-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 11px;
+	color: #4a6cf7;
+	cursor: pointer;
+	background: none;
+	border: none;
+	padding: 0;
+	margin-top: 4px;
+}
+
+.stats-link:hover {
+	text-decoration: underline;
+}
+
+/* --- Stats screens (10-B5, 10-B8) --- */
+
+.stats-header {
+	margin-bottom: 8px;
+}
+
+.stats-back {
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.stats-title {
+	font-size: 16px;
+	font-weight: 700;
+	margin-bottom: 10px;
+}
+
+.stats-controls {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.stats-controls select {
+	flex: 1;
+	padding: 5px 8px;
+	border: 1px solid #ddd;
+	border-radius: 5px;
+	font-size: 12px;
+	color: #333;
+	background: #fff;
+	cursor: pointer;
+}
+
+.stats-controls select:focus {
+	outline: none;
+	border-color: #4a6cf7;
+}
+
+/* Chart */
+.stats-chart-container {
+	position: relative;
+	height: 180px;
+	margin-bottom: 14px;
+}
+
+/* Stat grid (5 cards in a row) */
+.stats-grid {
+	display: grid;
+	grid-template-columns: repeat(5, 1fr);
+	gap: 6px;
+	margin-bottom: 14px;
+}
+
+.stat-card {
+	background: #f0f4ff;
+	border: 1px solid #dde4f7;
+	border-radius: 6px;
+	padding: 8px 4px;
+	text-align: center;
+}
+
+.stat-value {
+	font-size: 15px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	color: #1a1a2e;
+}
+
+.stat-unit {
+	font-size: 11px;
+	font-weight: 500;
+	color: #888;
+}
+
+.stat-nickname {
+	font-size: 10px;
+	color: #4a6cf7;
+	font-weight: 500;
+	margin-top: 1px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.stat-label {
+	font-size: 9px;
+	font-weight: 600;
+	text-transform: uppercase;
+	color: #888;
+	margin-top: 2px;
+}
+
+/* Stats tables */
+.stats-section-title {
+	font-size: 13px;
+	font-weight: 600;
+	color: #333;
+	margin-bottom: 6px;
+}
+
+.stats-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+
+.stats-table th,
+.stats-table td {
+	padding: 5px 6px;
+	text-align: left;
+	border-bottom: 1px solid #f0f0f0;
+}
+
+.stats-table th {
+	font-size: 10px;
+	text-transform: uppercase;
+	color: #888;
+	font-weight: 600;
+}
+
+.stats-table .time {
+	font-variant-numeric: tabular-nums;
+	font-weight: 500;
+}
+
+.stats-table-sortable th.sortable {
+	cursor: pointer;
+	user-select: none;
+}
+
+.stats-table-sortable th.sortable:hover {
+	color: #4a6cf7;
+}
+
+.puzzle-link {
+	color: #4a6cf7;
+	text-decoration: none;
+	font-weight: 600;
+}
+
+.puzzle-link:hover {
+	text-decoration: underline;
+}

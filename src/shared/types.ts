@@ -72,6 +72,49 @@ export interface GameExtractor {
 	getPuzzleDateForPage?(): string | null;
 }
 
+// --- Stats types (10-B4, 10-B6) ---
+
+export type TimeRange = '7d' | '30d' | 'ytd' | '365d' | 'all';
+
+export interface PersonalStats {
+	fastestTime: number | null;
+	averageTime: number | null;
+	currentStreak: number;
+	longestStreak: number;
+	totalSolves: number;
+	topTen: Solve[];
+}
+
+export interface LeagueMemberStats {
+	userId: string;
+	nickname: string;
+	fastestTime: number | null;
+	wins: number;
+	longestStreak: number;
+	attempts: number;
+	averageTime: number | null;
+	totalSolves: number;
+}
+
+export interface HeadlineStat {
+	value: number;
+	userId: string;
+	nickname: string;
+}
+
+export interface LeagueHeadlineStats {
+	fastestTime: HeadlineStat | null;
+	mostWins: HeadlineStat | null;
+	longestStreak: HeadlineStat | null;
+	longestWinStreak: HeadlineStat | null;
+	ties: number;
+}
+
+export interface LeagueStats {
+	members: LeagueMemberStats[];
+	headlines: LeagueHeadlineStats;
+}
+
 // --- Message protocol ---
 
 export interface LeagueMemberInfo {
@@ -96,7 +139,8 @@ export type MessageRequest =
 	| { type: 'rename-league'; leagueId: string; name: string }
 	| { type: 'set-nickname'; leagueId: string; nickname: string }
 	| { type: 'get-personal-score'; game: string; printDate: string }
-	| { type: 'get-personal-solves'; game?: string; dateFrom?: string; dateTo?: string };
+	| { type: 'get-personal-solves'; game?: string; dateFrom?: string; dateTo?: string }
+	| { type: 'get-league-stats'; leagueId: string; game: string };
 
 export interface PersonalScore {
 	solve: Solve | null;
@@ -104,5 +148,5 @@ export interface PersonalScore {
 }
 
 export type MessageResponse =
-	| { ok: true; user?: User; league?: League; leagues?: League[]; solves?: Solve[]; games?: UserGame[]; members?: LeagueMemberInfo[]; personalScore?: PersonalScore }
+	| { ok: true; user?: User; league?: League; leagues?: League[]; solves?: Solve[]; games?: UserGame[]; members?: LeagueMemberInfo[]; personalScore?: PersonalScore; leagueStats?: LeagueStats }
 	| { ok: false; error: string };

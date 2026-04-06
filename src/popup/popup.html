@@ -44,8 +44,9 @@
 				<button id="btn-sign-out" class="btn-link">Sign out</button>
 			</div>
 
-			<div class="game-picker-row hidden" id="game-picker-row">
-				<select id="game-picker"></select>
+			<div class="game-picker-row" id="game-picker-row">
+				<span class="game-label hidden" id="game-label"></span>
+				<select class="hidden" id="game-picker"></select>
 			</div>
 
 			<div class="date-nav" id="global-date-nav">
@@ -105,6 +106,12 @@
 				<p id="scores-error" class="error hidden"></p>
 			</div>
 		</div>
+
+		<!-- Personal Stats (10-B5) -->
+		<div id="view-personal-stats" class="view hidden"></div>
+
+		<!-- League Stats (10-B8) -->
+		<div id="view-league-stats" class="view hidden"></div>
 	</div>
 	<script type="module" src="popup.ts"></script>
 </body>

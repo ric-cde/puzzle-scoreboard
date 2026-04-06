@@ -3,12 +3,27 @@ export const GAMES = {
 } as const;
 
 /** Display names and game-specific config for each supported game. */
-export const GAME_CONFIG: Record<string, { displayName: string; puzzleUrlTemplate?: string }> = {
+export const GAME_CONFIG: Record<string, {
+	displayName: string;
+	icon: string;
+	puzzleUrlTemplate?: string;
+	metrics: { key: string; label: string }[];
+}> = {
 	[GAMES.NYT_MINI]: {
 		displayName: 'NYT Mini',
+		icon: '🧩',  // placeholder — replace with real icon later
 		puzzleUrlTemplate: 'https://www.nytimes.com/crosswords/game/mini/{YYYY}/{MM}/{DD}',
+		metrics: [{ key: 'solve_time_seconds', label: 'First Solve' }],
 	},
 };
+
+export const TIME_RANGE_OPTIONS: { value: string; label: string }[] = [
+	{ value: '7d', label: 'Last 7 days' },
+	{ value: '30d', label: 'Last 30 days' },
+	{ value: 'ytd', label: 'Year so far' },
+	{ value: '365d', label: 'Last year' },
+	{ value: 'all', label: 'All time' },
+];
 
 export const STORAGE_KEYS = {
 	SOLVE_BUFFER: 'psl_solve_buffer',
