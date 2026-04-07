@@ -1,7 +1,7 @@
 ---
-version: 0.1.2
+version: 0.1.4
 createdAt: 2026-03-31
-updatedAt: 2026-04-06
+updatedAt: 2026-04-07
 ---
 
 # Architecture
@@ -58,7 +58,7 @@ A solve for a given `game + puzzleId` never changes once written. This means cac
 | Cache | What | Where | Invalidation |
 |-------|------|-------|-------------|
 | **SolveStore** | All of the current user's personal solves | `chrome.storage.local` | Full pull on sign-in. Optimistic append on new solve. Clear on sign-out. Re-sync if >5 min stale. |
-| **LeagueSolveCache** | League members' solves (for leaderboard + stats) | `chrome.storage.local` | Background refresh on popup open (current date). Extend range on stats filter change. Evict on league leave. Drop entries >30 days. |
+| **LeagueSolveCache** | League members' solves (for daily leaderboard) | `chrome.storage.local` | Cleared on new solve detection. Evict on league leave. Drop entries >30 days. Stats views fetch directly from DB (not from this cache). |
 | **Subscribed games** | User's game subscriptions | `chrome.storage.local` | Append on subscribe. Full refresh on sign-in. Re-fetch if >1 hour stale. |
 
 ### What is NOT cached
@@ -98,7 +98,9 @@ League creation uses `create_league()` SECURITY DEFINER function for atomic mult
 
 ## Stats: no materialised table
 
-All stats computed client-side from cached solve data. No stats table in the DB. Data volumes are small (max 30 members × 365 days = ~11K solves/game/year), so fetching raw solves and computing in JS is fast enough. Adding new stat types is a JS change, not a migration. See `spec.md` for the full list of computed stats.
+All stats computed client-side from raw solve data. No stats table in the DB. Data volumes are small (max 30 members × 365 days = ~11K solves/game/year), so fetching raw solves and computing in JS is fast enough. Adding new stat types is a JS change, not a migration.
+
+Personal stats read from `SolveStore` (zero DB calls). League stats fetch all member solves for a game directly from DB (one call, no date filter), then filter/compute client-side for instant range switching. Chart.js (~60KB) renders line charts for both views. See `spec.md` for the full list of computed stats.
 
 ## Chrome permissions
 
@@ -126,3 +128,5 @@ Numbered for easy reference. Add new entries at the bottom.
 4. **Unified league cache** (2026-04-06): one `LeagueSolveCache` serves both daily leaderboard and stats view, avoiding redundant storage. Stats view extends the cached range incrementally. Revisit if the two access patterns diverge significantly.
 
 5. **Popup opens on fresh solves only** (2026-04-06): track shown `game+puzzleId` keys to avoid re-opening popup when revisiting completed puzzles. May revisit — some users might prefer always-open behaviour.
+
+6. **League stats: full fetch, client-side filter** (2026-04-07): `get-league-stats` fetches all member solves for a game (no date filter) in one DB call. Client-side filtering enables instant range switching without round-trips. Data volume is small (~11K solves/game/year per league). Revisit if leagues grow past ~100K solves or initial fetch latency exceeds ~1s.

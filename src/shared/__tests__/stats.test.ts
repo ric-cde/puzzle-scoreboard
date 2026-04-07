@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Solve, LeagueMemberInfo } from '../types';
-import { computePersonalStats, computeLeagueStats, getDateRange, filterSolvesByRange } from '../stats';
+import { computePersonalStats, computeLeagueStats, getDateRange, filterSolvesByRange, getAvailableYears } from '../stats';
 
 function makeSolve(overrides: Partial<Solve> = {}): Solve {
 	return {
@@ -30,14 +30,46 @@ describe('getDateRange', () => {
 		expect(to.getTime() - from.getTime()).toBe(6 * 86400000);
 	});
 
-	it('returns correct range for ytd', () => {
-		const range = getDateRange('ytd');
-		expect(range.from).toMatch(/^\d{4}-01-01$/);
+	it('returns correct range for 6m', () => {
+		const range = getDateRange('6m');
+		const from = new Date(range.from + 'T00:00:00');
+		const to = new Date(range.to + 'T00:00:00');
+		expect(to.getTime() - from.getTime()).toBe(182 * 86400000);
+	});
+
+	it('returns current year range for year (no arg)', () => {
+		const range = getDateRange('year');
+		const y = new Date().getFullYear();
+		expect(range.from).toBe(`${y}-01-01`);
+		// to should be today (current year)
+		expect(range.to).toBeTruthy();
+	});
+
+	it('returns full year range for a past year', () => {
+		const range = getDateRange('year', 2025);
+		expect(range.from).toBe('2025-01-01');
+		expect(range.to).toBe('2025-12-31');
 	});
 
 	it('returns wide range for all', () => {
 		const range = getDateRange('all');
 		expect(range.from).toBe('2000-01-01');
+	});
+});
+
+describe('getAvailableYears', () => {
+	it('returns distinct years in descending order', () => {
+		const solves = [
+			makeSolve({ print_date: '2024-06-01' }),
+			makeSolve({ print_date: '2026-04-01', puzzle_id: 'p2' }),
+			makeSolve({ print_date: '2024-12-31', puzzle_id: 'p3' }),
+			makeSolve({ print_date: '2025-01-15', puzzle_id: 'p4' }),
+		];
+		expect(getAvailableYears(solves)).toEqual([2026, 2025, 2024]);
+	});
+
+	it('returns empty array for no solves', () => {
+		expect(getAvailableYears([])).toEqual([]);
 	});
 });
 
@@ -63,7 +95,7 @@ describe('computePersonalStats', () => {
 		expect(stats.topTen).toHaveLength(0);
 	});
 
-	it('computes fastest and average time', () => {
+	it('computes fastest, average, and total time', () => {
 		const solves = [
 			makeSolve({ solve_time_seconds: 30 }),
 			makeSolve({ solve_time_seconds: 60, puzzle_id: 'p2', print_date: '2026-04-02' }),
@@ -72,6 +104,7 @@ describe('computePersonalStats', () => {
 		const stats = computePersonalStats(solves);
 		expect(stats.fastestTime).toBe(30);
 		expect(stats.averageTime).toBe(60);
+		expect(stats.totalSeconds).toBe(180);
 		expect(stats.totalSolves).toBe(3);
 	});
 
@@ -189,13 +222,46 @@ describe('computeLeagueStats', () => {
 		expect(stats.headlines.fastestTime?.value).toBe(20);
 	});
 
-	it('handles single-member league', () => {
+	it('does not count a win when only one solver on a date', () => {
+		const solves = [
+			// Day 1: only Alice solves
+			makeSolve({ user_id: 'alice', solve_time_seconds: 30, print_date: '2026-04-01' }),
+			// Day 2: both solve — Bob wins
+			makeSolve({ user_id: 'alice', solve_time_seconds: 50, print_date: '2026-04-02', puzzle_id: 'p2' }),
+			makeSolve({ user_id: 'bob', solve_time_seconds: 25, print_date: '2026-04-02', puzzle_id: 'p3' }),
+		];
+		const stats = computeLeagueStats(solves, members);
+		const alice = stats.members.find((m) => m.userId === 'alice')!;
+		const bob = stats.members.find((m) => m.userId === 'bob')!;
+		// Day 1 has only 1 solver — no win awarded
+		expect(alice.wins).toBe(0);
+		expect(bob.wins).toBe(1);
+	});
+
+	it('computes totalSeconds per member', () => {
+		const solves = [
+			makeSolve({ user_id: 'alice', solve_time_seconds: 30, print_date: '2026-04-01' }),
+			makeSolve({ user_id: 'alice', solve_time_seconds: 50, print_date: '2026-04-02', puzzle_id: 'p2' }),
+			makeSolve({ user_id: 'bob', solve_time_seconds: 40, print_date: '2026-04-01', puzzle_id: 'p3' }),
+		];
+		const stats = computeLeagueStats(solves, members);
+		const alice = stats.members.find((m) => m.userId === 'alice')!;
+		const bob = stats.members.find((m) => m.userId === 'bob')!;
+		expect(alice.totalSeconds).toBe(80);
+		expect(bob.totalSeconds).toBe(40);
+		// Headline lowestTotal should be Bob (40 < 80)
+		expect(stats.headlines.lowestTotal?.nickname).toBe('Bob');
+		expect(stats.headlines.lowestTotal?.value).toBe(40);
+	});
+
+	it('handles single-member league (no wins without opponent)', () => {
 		const solves = [
 			makeSolve({ user_id: 'alice', solve_time_seconds: 30, print_date: '2026-04-01' }),
 		];
 		const stats = computeLeagueStats(solves, [members[0]]);
 		const alice = stats.members.find((m) => m.userId === 'alice')!;
-		expect(alice.wins).toBe(1);
+		// Wins require 2+ solvers on a day
+		expect(alice.wins).toBe(0);
 		expect(stats.headlines.ties).toBe(0);
 	});
 });

@@ -1,7 +1,7 @@
 ---
-version: 0.1.2
+version: 0.1.4
 createdAt: 2026-03-31
-updatedAt: 2026-04-06
+updatedAt: 2026-04-07
 ---
 
 # Spec
@@ -79,7 +79,7 @@ Auto-subscribed on first page visit. Also auto-adds game to all user's leagues.
 4. **Score queries** (`get-scores`): read from `LeagueSolveCache`, trigger background refresh from DB.
 5. **Personal score** (`get-personal-score`): read from `SolveStore` (zero DB calls).
 6. **Personal solves** (`get-personal-solves`): return full history from `SolveStore`, optionally filtered by game/date range.
-7. **League stats** (`get-league-stats`): read from `LeagueSolveCache`, run `computeStats()`. Default range: past 7 days.
+7. **League stats** (`get-league-stats`): fetch all member solves for the game directly from DB (not from cache — other members may add historical solves at any time). Client-side filtering by time range for instant switching. Default range: current year.
 8. **League management**: create (atomic RPC), join (validate code, check capacity), leave, transfer, delete, rename.
 
 ### Popup lifecycle
@@ -91,8 +91,8 @@ Auto-subscribed on first page visit. Also auto-adds game to all user's leagues.
 5. **Personal score card**: "Your time" for selected date + "Best ever". From `SolveStore` (instant).
 6. **Leagues section**: league cards with scores table, settings cog, invite section (owner). League scores from `LeagueSolveCache` with background refresh.
 7. **Date navigation**: arrows, date picker, "↣ Today" link. Personal score reads from cache (instant). League scores fetched with cooldown/debounce (1s, escalating to 2s after 5+ rapid clicks, 5s cooldown window).
-8. **Personal stats view** **(TBD)**: accessible from personal score card. Solve history list, filterable by date range. All from `SolveStore`.
-9. **League stats view** **(TBD)**: accessible from league card. Stats table/cards + solve-time chart. Filterable by time range (week, month, year-so-far, 1 year, all-time). Default: past 7 days.
+8. **Personal stats view**: accessible via "Your stats" link in personal score card. Stat grid (fastest, average, total time, streak, best streak, solves), Chart.js chart, top 10 fastest table with puzzle links. Metric picker + year picker in controls row, financial-style range bar (`1W · 1M · 6M · Year · Max`). Year mode shows year dropdown; other modes grey it out. Default: current year. All from `SolveStore`.
+9. **League stats view**: accessible via "League stats" link in each league card. Multi-user Chart.js chart (one line per member), headline stat grid (fastest, most wins, best streak, win streak, total time, ties — each with nickname), sortable per-member table. Same range bar and year picker as personal. Wins require 2+ solvers on a date. Default: current year.
 
 ## Cache implementation design
 
@@ -126,19 +126,27 @@ Stores league members' solves. Keyed by `{leagueId}_{game}`.
 ```
 
 **Behaviour:**
-- Daily leaderboard: filter `solves` by date. Background refresh for current date on every popup open.
-- Stats view: filter `solves` by date range. When user widens the time-range filter, fetch only the missing portion from DB and merge into existing `solves` array, extending `fetchedRange`.
-- Popup receives updates via `cache-updated` event (`chrome.storage.onChanged` or dedicated message) and re-renders.
+- Daily leaderboard: filter `solves` by date. Cache miss fetches from DB.
+- Cleared on new solve detection (so next leaderboard fetch picks up the new solve).
+- Stats views fetch directly from DB (not from this cache) since other members may add historical solves at any time.
+- Popup receives updates via `chrome.storage.onChanged` listener and re-renders.
 
-## Stats computation (`computeStats()`)
+## Stats computation
 
-`src/shared/stats.ts`. Takes an array of solves + user IDs + date range. Time-range filter applied before computation. Returns:
+`src/shared/stats.ts`. Two entry points:
 
-**Per-member:** fastest time, slowest time, average time, median time, total solves, win count (rank 1 for the day), current win streak, longest win streak, current solve streak (consecutive days), longest solve streak.
+**`computePersonalStats(solves)`** — returns: fastest time, average time, total seconds, current streak, longest streak (from consecutive `solved_same_day` dates), total solves, top 10 fastest.
 
-**Overall:** ties per day, most-improved member **(TBD)**.
+**`computeLeagueStats(solves, members)`** — returns:
+- **Per-member:** fastest time, wins, longest streak, attempts, average time, total seconds, total solves.
+- **Headlines** (with associated nickname): fastest time, most wins, longest streak, longest win streak, lowest total time, ties count.
+- Wins require 2+ solvers on a date (no win awarded for solo-solve days). Ties = days where 2+ members share the fastest time (no winner).
 
-Game-specific metrics from `metrics` jsonb included in per-member stats when present.
+**`getDateRange(range, year?)`** — converts range buttons to date boundaries. Ranges: `1W` (7d), `1M` (30d), `6M` (182d), `Year` (Jan 1–today for current year, Jan 1–Dec 31 for past years), `Max` (all time).
+
+**`getAvailableYears(solves)`** — distinct years from solve data, descending. Used to populate year picker.
+
+Time-range filter applied before computation. Game-specific metrics from `metrics` jsonb included in per-member stats when present. Most-improved member **(TBD)**.
 
 ## Same-day solve detection
 
@@ -165,7 +173,7 @@ Game-specific metrics from `metrics` jsonb included in per-member stats when pre
 | `set-nickname` | popup | background | `{ leagueId, nickname }` | `{ ok }` or `{ error }` |
 | `get-personal-score` | popup | background | `{ game, printDate }` | `{ personalScore }` — from SolveStore |
 | `get-personal-solves` | popup | background | `{ game?, dateRange? }` | `{ solves }` — from SolveStore |
-| `get-league-stats` | popup | background | `{ leagueId, game, dateRange }` | `{ stats }` — from LeagueSolveCache + computeStats() |
+| `get-league-stats` | popup | background | `{ leagueId, game }` | `{ solves, members }` — all solves from DB, stats computed client-side |
 
 ## Edge cases
 
@@ -187,7 +195,7 @@ Game-specific metrics from `metrics` jsonb included in per-member stats when pre
 | Owner transfers then leaves | New owner set first, then old owner can leave. |
 | Cache stale on popup open | Show cached data immediately. Background refresh. Re-render if changed via `cache-updated` event. |
 | New solve while popup open | Append to SolveStore, fire `cache-updated`. Popup re-renders. |
-| Stats range widened | `LeagueSolveCache` fetches only the missing date range portion from DB. |
+| Stats range widened | All solves already fetched; client-side filter changes instantly. |
 
 ## Validation
 

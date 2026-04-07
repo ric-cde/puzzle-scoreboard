@@ -21,17 +21,30 @@ function addDaysToDate(d: Date, days: number): string {
 	return formatDateStr(result);
 }
 
-/** Get the date range for a time-range filter. */
-export function getDateRange(range: TimeRange): { from: string; to: string } {
+/** Get the date range for a time-range filter. For 'year', pass a specific year (defaults to current). */
+export function getDateRange(range: TimeRange, year?: number): { from: string; to: string } {
 	const today = new Date();
 	const to = formatDateStr(today);
 	switch (range) {
 		case '7d': return { from: addDaysToDate(today, -6), to };
 		case '30d': return { from: addDaysToDate(today, -29), to };
-		case 'ytd': return { from: `${today.getFullYear()}-01-01`, to };
-		case '365d': return { from: addDaysToDate(today, -364), to };
+		case '6m': return { from: addDaysToDate(today, -182), to };
+		case 'year': {
+			const y = year ?? today.getFullYear();
+			const isCurrentYear = y === today.getFullYear();
+			return { from: `${y}-01-01`, to: isCurrentYear ? to : `${y}-12-31` };
+		}
 		case 'all': return { from: '2000-01-01', to };
 	}
+}
+
+/** Extract distinct years that have at least one solve. */
+export function getAvailableYears(solves: Solve[]): number[] {
+	const years = new Set<number>();
+	for (const s of solves) {
+		years.add(parseInt(s.print_date.slice(0, 4), 10));
+	}
+	return [...years].sort((a, b) => b - a); // descending (newest first)
 }
 
 /** Filter solves to a date range. */
@@ -86,12 +99,13 @@ function computeStreaks(sameDayDates: string[]): { current: number; longest: num
 
 export function computePersonalStats(solves: Solve[]): PersonalStats {
 	if (solves.length === 0) {
-		return { fastestTime: null, averageTime: null, currentStreak: 0, longestStreak: 0, totalSolves: 0, topTen: [] };
+		return { fastestTime: null, averageTime: null, totalSeconds: 0, currentStreak: 0, longestStreak: 0, totalSolves: 0, topTen: [] };
 	}
 
 	const times = solves.map((s) => s.solve_time_seconds);
 	const fastestTime = Math.min(...times);
 	const averageTime = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
+	const totalSeconds = times.reduce((a, b) => a + b, 0);
 
 	// Streaks: consecutive days with solved_same_day === true
 	const sameDayDates = solves.filter((s) => s.solved_same_day).map((s) => s.print_date);
@@ -101,7 +115,7 @@ export function computePersonalStats(solves: Solve[]): PersonalStats {
 	// Top 10 fastest
 	const topTen = [...solves].sort((a, b) => a.solve_time_seconds - b.solve_time_seconds).slice(0, 10);
 
-	return { fastestTime, averageTime, currentStreak, longestStreak, totalSolves: solves.length, topTen };
+	return { fastestTime, averageTime, totalSeconds, currentStreak, longestStreak, totalSolves: solves.length, topTen };
 }
 
 // --- League stats (10-B6) ---
@@ -126,10 +140,11 @@ export function computeLeagueStats(solves: Solve[], members: LeagueMemberInfo[])
 	}
 
 	// Compute per-date winners and ties
+	// A win only counts on days where 2+ members submitted solves
 	const dailyWinners = new Map<string, string[]>(); // date → [userId, ...]
 	let ties = 0;
 	for (const [date, dateMap] of byDate) {
-		if (dateMap.size === 0) continue;
+		if (dateMap.size < 2) continue; // need 2+ solvers for a competitive day
 		const entries = [...dateMap.values()].sort((a, b) => a.solve_time_seconds - b.solve_time_seconds);
 		const bestTime = entries[0].solve_time_seconds;
 		const winners = entries.filter((s) => s.solve_time_seconds === bestTime);
@@ -153,6 +168,7 @@ export function computeLeagueStats(solves: Solve[], members: LeagueMemberInfo[])
 			longestStreak: 0,
 			attempts: 0,
 			averageTime: null,
+			totalSeconds: 0,
 			totalSolves: 0,
 		});
 	}
@@ -168,12 +184,13 @@ export function computeLeagueStats(solves: Solve[], members: LeagueMemberInfo[])
 		let ms = memberStatsMap.get(userId);
 		if (!ms) {
 			// User has solves but isn't in members list (edge case)
-			ms = { userId, nickname: nick(userId), fastestTime: null, wins: 0, longestStreak: 0, attempts: 0, averageTime: null, totalSolves: 0 };
+			ms = { userId, nickname: nick(userId), fastestTime: null, wins: 0, longestStreak: 0, attempts: 0, averageTime: null, totalSeconds: 0, totalSolves: 0 };
 			memberStatsMap.set(userId, ms);
 		}
 		const times = uSolves.map((s) => s.solve_time_seconds);
 		ms.fastestTime = Math.min(...times);
 		ms.averageTime = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
+		ms.totalSeconds = times.reduce((a, b) => a + b, 0);
 		ms.totalSolves = uSolves.length;
 		ms.attempts = uSolves.length;
 
@@ -218,6 +235,7 @@ export function computeLeagueStats(solves: Solve[], members: LeagueMemberInfo[])
 		mostWins: pickBest(allMembers, (m) => m.wins, 'max'),
 		longestStreak: pickBest(allMembers, (m) => m.longestStreak, 'max'),
 		longestWinStreak: pickBestFromMap(winStreaks, nicknameMap),
+		lowestTotal: pickBest(allMembers, (m) => m.totalSeconds > 0 ? m.totalSeconds : null, 'min'),
 		ties,
 	};
 

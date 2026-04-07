@@ -1,7 +1,7 @@
 import type { Solve, LeagueMemberInfo, TimeRange, LeagueStats, LeagueMemberStats } from '@shared/types';
-import { GAME_CONFIG, TIME_RANGE_OPTIONS } from '@shared/constants';
+import { GAME_CONFIG, TIME_RANGE_BUTTONS } from '@shared/constants';
 import { formatTime } from '@shared/format';
-import { computeLeagueStats, getDateRange, filterSolvesByRange } from '@shared/stats';
+import { computeLeagueStats, getDateRange, filterSolvesByRange, getAvailableYears } from '@shared/stats';
 import { renderSolveChart, CHART_COLORS } from './chart';
 import type { Chart } from 'chart.js';
 
@@ -21,10 +21,12 @@ export function createLeagueStatsView(
 	opts: LeagueStatsOptions,
 ): { destroy: () => void } {
 	let chart: Chart | null = null;
-	let currentRange: TimeRange = '7d';
+	let currentRange: TimeRange = 'year';
+	let selectedYear: number = new Date().getFullYear();
 	let sortCol: keyof LeagueMemberStats = 'fastestTime';
 	let sortAsc = true;
 
+	const availableYears = getAvailableYears(opts.allSolves);
 	const escHtml = (s: string) => {
 		const d = document.createElement('div');
 		d.textContent = s;
@@ -44,11 +46,17 @@ export function createLeagueStatsView(
 			</div>
 		` : ''}
 		<div class="stats-controls">
-			<select class="stats-range-picker" id="league-stats-range-picker">
-				${TIME_RANGE_OPTIONS.map((o) =>
-					`<option value="${o.value}" ${o.value === '7d' ? 'selected' : ''}>${o.label}</option>`
+			<div style="flex:1"></div>
+			<select class="stats-year-picker" id="league-stats-year-picker">
+				${availableYears.map((y) =>
+					`<option value="${y}" ${y === selectedYear ? 'selected' : ''}>${y}</option>`
 				).join('')}
 			</select>
+		</div>
+		<div class="range-bar" id="league-stats-range-bar">
+			${TIME_RANGE_BUTTONS.map((b) =>
+				`<button class="range-btn${b.value === 'year' ? ' active' : ''}" data-range="${b.value}">${b.label}</button>`
+			).join('')}
 		</div>
 		<div class="stats-chart-container">
 			<canvas id="league-stats-chart"></canvas>
@@ -65,17 +73,39 @@ export function createLeagueStatsView(
 		gamePicker.addEventListener('change', () => opts.onGameChange(gamePicker.value));
 	}
 
-	container.querySelector('#league-stats-range-picker')!.addEventListener('change', (e) => {
-		currentRange = (e.target as HTMLSelectElement).value as TimeRange;
+	const yearPicker = container.querySelector('#league-stats-year-picker') as HTMLSelectElement;
+
+	function updateYearPickerState(): void {
+		yearPicker.disabled = currentRange !== 'year';
+	}
+	updateYearPickerState();
+
+	container.querySelectorAll('#league-stats-range-bar .range-btn').forEach((btn) => {
+		btn.addEventListener('click', () => {
+			const range = (btn as HTMLElement).dataset.range as TimeRange;
+			currentRange = range;
+			container.querySelectorAll('#league-stats-range-bar .range-btn').forEach((b) => b.classList.remove('active'));
+			btn.classList.add('active');
+			if (range === 'year') {
+				selectedYear = new Date().getFullYear();
+				yearPicker.value = String(selectedYear);
+			}
+			updateYearPickerState();
+			refresh();
+		});
+	});
+
+	yearPicker.addEventListener('change', () => {
+		selectedYear = parseInt(yearPicker.value, 10);
 		refresh();
 	});
 
 	function refresh(): void {
-		const range = getDateRange(currentRange);
+		const range = getDateRange(currentRange, currentRange === 'year' ? selectedYear : undefined);
 		const filtered = filterSolvesByRange(opts.allSolves, range.from, range.to);
 		const stats = computeLeagueStats(filtered, opts.members);
 
-		console.log('[PSL] LeagueStats:', { league: opts.leagueName, game: opts.game, range: currentRange, stats });
+		console.log('[PSL] LeagueStats:', { league: opts.leagueName, game: opts.game, range: currentRange, year: selectedYear, stats });
 
 		renderHeadlines(stats);
 		renderChart(filtered);
@@ -98,6 +128,7 @@ export function createLeagueStatsView(
 			${card('Most Wins', h.mostWins?.nickname ?? null, h.mostWins ? String(h.mostWins.value) : '—')}
 			${card('Best Streak', h.longestStreak?.nickname ?? null, h.longestStreak ? `${h.longestStreak.value}d` : '—')}
 			${card('Win Streak', h.longestWinStreak?.nickname ?? null, h.longestWinStreak ? `${h.longestWinStreak.value}d` : '—')}
+			${card('Total Time', h.lowestTotal?.nickname ?? null, h.lowestTotal ? formatTime(h.lowestTotal.value) : '—')}
 			${card('Ties', null, String(h.ties))}
 		`;
 	}
@@ -166,6 +197,7 @@ export function createLeagueStatsView(
 			<td>${m.longestStreak}</td>
 			<td>${m.attempts}</td>
 			<td class="time">${m.averageTime !== null ? formatTime(m.averageTime) : '—'}</td>
+			<td class="time">${m.totalSeconds > 0 ? formatTime(m.totalSeconds) : '—'}</td>
 			<td>${m.totalSolves}</td>
 		</tr>`).join('');
 
@@ -179,7 +211,8 @@ export function createLeagueStatsView(
 					${th('longestStreak', 'Streak')}
 					${th('attempts', 'Attempts')}
 					${th('averageTime', 'Avg')}
-					${th('totalSolves', 'Total')}
+					${th('totalSeconds', 'Total Time')}
+					${th('totalSolves', 'Solves')}
 				</tr></thead>
 				<tbody>${rows}</tbody>
 			</table>
@@ -195,8 +228,9 @@ export function createLeagueStatsView(
 					sortCol = col;
 					sortAsc = col === 'nickname'; // alpha default asc, numbers default asc
 				}
+				const r = getDateRange(currentRange, currentRange === 'year' ? selectedYear : undefined);
 				renderTable(computeLeagueStats(
-					filterSolvesByRange(opts.allSolves, ...Object.values(getDateRange(currentRange)) as [string, string]),
+					filterSolvesByRange(opts.allSolves, r.from, r.to),
 					opts.members,
 				));
 			});

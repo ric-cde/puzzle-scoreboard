@@ -1,7 +1,7 @@
 ---
-version: 0.1.3
+version: 0.1.4
 createdAt: 2026-03-31
-updatedAt: 2026-04-06
+updatedAt: 2026-04-07
 ---
 
 # Project Plan
@@ -97,40 +97,17 @@ No materialized stats table needed. Data volumes are small enough (max 30 member
 **Generic templates:** Both stats screens must be written as reusable templates that work for any game, not hardcoded to NYT Mini. Game-specific config (metric names, puzzle URL format, stat picker options) comes from constants.
 
 - [x] 10-B1. **Ric**: Review and approve the stats approach above (no stats table, all client-side, `metrics jsonb` column for future games).
-- [ ] 10-B0. **Claude**: Implement `solved_same_day` computation (column added in 10-A6). Computed at write time using the user's local timezone with a 6-hour grace period: `true` if the solve happens between midnight on `print_date` and 6 AM the following day (a 30-hour window). Background service worker uses `new Date()` (inherits OS timezone) to compare. Used by `computePersonalStats()` / `computeLeagueStats()` for solve streaks.
-- [ ] 10-B2. **Claude**: Add game picker dropdown to the popup (in the signed-in shared header, next to date nav). This is a prerequisite for stats views, which are per-game. Dropdown lists only the user's subscribed games. Cache subscribed games list in `chrome.storage.local` — updated on: `subscribe-game` call (append), sign-in sync (full refresh from DB), and popup open if stale (>1 hour). On popup open: default to `psl_last_solved_game` if set (cleared after read), otherwise the game matching the current page (from `CURRENT_PUZZLE_DATE` storage context), otherwise first subscribed game. Changing the dropdown re-fetches personal score and league scores for that game. League cards only show scores for the selected game.
-
-- [ ] 10-B3. **Claude**: Install Chart.js as a dependency. Build a reusable chart wrapper (`src/popup/chart.ts` or similar) that renders a solve-time line/dot chart onto a `<canvas>` element. Accepts data series (one for personal, multiple for league), date labels on X-axis, time on Y-axis. Supports the time-range filter options. Designed to be embedded in both personal and league stats screens.
-
-- [ ] 10-B4. **Claude**: Build `computePersonalStats()` utility (`src/shared/stats.ts`). Takes an array of the user's solves (from `SolveStore`) and returns:
-    - Fastest ever time
-    - Average time
-    - Current solve streak (consecutive days with `solved_same_day === true`)
-    - Longest solve streak
-    - Total solves
-    - Top 10 fastest solves (with date + puzzle ID, for linking to the puzzle)
-    - All filterable by time range (applied before computation).
-    - Unit-tested with synthetic solve data covering edge cases (gaps, single solve, streaks).
-- [ ] 10-B5. **Claude**: Build personal stats screen in popup. Navigated to via a "Your stats" link + chart icon (Lucide `chart-column-increasing`) in the personal score card. "Back to main" link in top left. Contains:
-    - User's default nickname as title
-    - Per subscribed game, a stats card with:
-        - Stat picker dropdown (for NYT Mini: only "First Solve")
-        - Chart.js chart: Y-axis = solve time (seconds), X-axis = dates with solve data. Time-range filter (7d default, 30d, YTD, 365d, all time)
-        - Stat grid: fastest time, average time, current streak, longest streak, total solves
-        - Top 10 fastest times table (ordered fastest first), each row hyperlinked to the relevant puzzle page
-    - All data from local `SolveStore`, zero DB calls. Game picker dropdown (10-B2) included on this screen.
-- [ ] 10-B6. **Claude**: Build `computeLeagueStats()` utility (`src/shared/stats.ts`). Takes an array of all league members' solves + member info + date range, returns:
-    - **Per-member:** fastest time, wins (rank 1 for the day), longest solve streak, attempts, average time, total solves
-    - **Headline stats** (with associated user nickname): fastest ever time, most wins, longest solve streak, longest win streak, ties (count of days where two or more members had the same time)
-    - All filterable by time range. Unit-tested with synthetic data covering ties, gaps, single-member leagues, multi-member edge cases.
-- [ ] 10-B7. **Claude**: Add `get-league-stats` message type. Accepts `leagueId`, `game`, `dateRange`. Fetches all league members' solves for the date range directly from DB (not from `LeagueSolveCache` — other members may add historical solves at any point). Runs `computeLeagueStats()`, returns result. Default date range is past 7 days.
-- [ ] 10-B8. **Claude**: Build league stats screen in popup. Navigated to via a "League stats" link + chart icon in each league card. "Back to main" link in top left. Contains:
-    - Multi-user Chart.js chart: one data series per league member, designed so it's easy to compare times and spot outliers. Time-range filter (same options as personal). Chart filter also applies to the table below.
-    - Headline stat grid (with user nickname next to each): fastest ever time, most wins, longest solve streak, longest win streak, ties
-    - Per-member sortable table: columns for player name, fastest time, wins, longest streak, attempts, average time, total solves. Click any column header to sort ascending/descending.
-    - Game picker dropdown (10-B2) included on this screen.
-- [ ] 10-B9. Add logs on each stats screen to print objects showing all relevant stats for testing/debugging. That is when a user navigates to a stats view (and it finishes loading), object(s) with all stats are printed. When a user changes the filtered date range (and stats are re-computed or fetched), object(s) again are printed to console.
-- [ ] 10-B10. **Ric**: Review and test Phase 10-B changes.
+- [x] 10-B0. **Claude**: Implement `solved_same_day` computation (column added in 10-A6). Computed at write time using the user's local timezone with a 6-hour grace period: `true` if the solve happens between midnight on `print_date` and 6 AM the following day (a 30-hour window). Background service worker uses `new Date()` (inherits OS timezone) to compare. Used by `computePersonalStats()` / `computeLeagueStats()` for solve streaks.
+- [x] 10-B2. **Claude**: Add game picker dropdown to the popup (in the signed-in shared header, next to date nav). Shows icon + label when 1 game subscribed, dropdown when 2+. Cache subscribed games list in `chrome.storage.local`.
+- [x] 10-B3. **Claude**: Install Chart.js. Build reusable chart wrapper (`src/popup/chart.ts`) — line/dot chart with date X-axis, mm:ss Y-axis, multi-series support, custom tooltips.
+- [x] 10-B4. **Claude**: Build `computePersonalStats()` (`src/shared/stats.ts`) — fastest, average, total seconds, streaks (from `solved_same_day`), top 10. Filterable by time range. Unit-tested.
+- [x] 10-B5. **Claude**: Build personal stats screen (`src/popup/stats-personal.ts`) — stat grid (6 cards: fastest, average, total time, streak, best streak, solves), Chart.js chart, top 10 table with puzzle links, metric picker, game picker.
+- [x] 10-B6. **Claude**: Build `computeLeagueStats()` (`src/shared/stats.ts`) — per-member stats (fastest, wins, streak, attempts, avg, total seconds, total solves) + headline stats with nicknames. Wins require 2+ solvers on a date. Unit-tested.
+- [x] 10-B7. **Claude**: Add `get-league-stats` message type. Fetches all member solves for a game directly from DB (no cache, no date filter) for instant client-side range switching.
+- [x] 10-B8. **Claude**: Build league stats screen (`src/popup/stats-league.ts`) — multi-user chart, headline grid (fastest, most wins, best streak, win streak, total time, ties), sortable per-member table.
+- [x] 10-B9. **Claude**: Console logging on stats render and filter change.
+- [x] 10-B10. **Claude**: Time range filter — financial-style button bar (`1W · 1M · 6M · Year · Max`) replacing dropdown. Year mode shows year picker (greyed out when other range active). Default: current year. Available years derived from solve data.
+- [x] 10-B11. **Ric**: Review and test Phase 10-B changes.
 
 ## Phase 11: Additional Features
 
@@ -140,8 +117,9 @@ No materialized stats table needed. Data volumes are small enough (max 30 member
 - [ ] Display current league capacity in subdued text next to league title, e.g. 7/8. If league full (8/8), show dark red "League full" in invite code box instead of invite code + invite text.
 - [ ] By default leagues sorted alphabetically. New feature: allow display order of leagues to be re-ordered by a user (click and drag).Order stored locally only per user.
 
-- [ ] 10-C3. **Claude**: Add a "Go to puzzle" link next to the date picker in the popup. When browsing previous scores, this button takes the user to the matching puzzle page for that date. URL format is game-specific (NYT Mini: `https://www.nytimes.com/crosswords/game/mini/YYYY/MM/DD`). Each game declares its URL template in constants. If no known URL format or error, hide the link. (Existing jump to "Today" link should also navigate to newest quiz). Potentially both of these links should simply navigate to the correct URL, while the extension itself then refreshes to the correct date of the page its own (normal method).
-- [ ] 10-C1. **Claude**: Open popup on puzzle completion for all users (not just signed-out). Currently 9-S1 only calls `chrome.action.openPopup()` when the user is not signed in. Expand: after `handleSolveDetected` succeeds (DB write or buffer), always attempt to open the popup. Guard against re-opens: track a set of `game+puzzleId` keys in `chrome.storage.local` (`psl_popup_shown_for`) that have already triggered a popup; skip if already shown. Also store the just-solved game in `chrome.storage.local` (`psl_last_solved_game`) so the popup knows which game to display on open (consumed by 10-B2 game picker). May revisit this behaviour in future.
+- [ ] **Claude**: Add a "Go to puzzle" link next to the date picker in the popup. Include an "external link" ascii arrow. When browsing previous scores, this button takes the user to the matching puzzle page for that date. URL format is game-specific (NYT Mini: `https://www.nytimes.com/crosswords/game/mini/YYYY/MM/DD`). Each game declares its URL template in constants. If no known URL format or error, hide the link. (Existing jump to "Today" link should also navigate to newest quiz and have matching additional "external link" ascii arrow). Potentially both of these links should simply navigate to the correct URL, while the extension itself then updates data the correct date of the page its own (normal method).
+- [ ] **Claude**: For "Top 10 fastest" on personal stats, make the date a clickable link that goes that puzzle.
+- [ ] **Claude**: Open popup on puzzle completion for all users (not just signed-out). Currently 9-S1 only calls `chrome.action.openPopup()` when the user is not signed in. Expand: after `handleSolveDetected` succeeds (DB write or buffer), always attempt to open the popup. Guard against re-opens: track a set of `game+puzzleId` keys in `chrome.storage.local` (`psl_popup_shown_for`) that have already triggered a popup; skip if already shown. Also store the just-solved game in `chrome.storage.local` (`psl_last_solved_game`) so the popup knows which game to display on open (consumed by 10-B2 game picker). May revisit this behaviour in future.
 
 ## Phase 12: Countdown display + messages
 

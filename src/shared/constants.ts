@@ -17,12 +17,12 @@ export const GAME_CONFIG: Record<string, {
 	},
 };
 
-export const TIME_RANGE_OPTIONS: { value: string; label: string }[] = [
-	{ value: '7d', label: 'Last 7 days' },
-	{ value: '30d', label: 'Last 30 days' },
-	{ value: 'ytd', label: 'Year so far' },
-	{ value: '365d', label: 'Last year' },
-	{ value: 'all', label: 'All time' },
+export const TIME_RANGE_BUTTONS: { value: string; label: string }[] = [
+	{ value: '7d', label: '1W' },
+	{ value: '30d', label: '1M' },
+	{ value: '6m', label: '6M' },
+	{ value: 'year', label: 'Year' },
+	{ value: 'all', label: 'Max' },
 ];
 
 export const STORAGE_KEYS = {

@@ -74,11 +74,12 @@ export interface GameExtractor {
 
 // --- Stats types (10-B4, 10-B6) ---
 
-export type TimeRange = '7d' | '30d' | 'ytd' | '365d' | 'all';
+export type TimeRange = '7d' | '30d' | '6m' | 'year' | 'all';
 
 export interface PersonalStats {
 	fastestTime: number | null;
 	averageTime: number | null;
+	totalSeconds: number;
 	currentStreak: number;
 	longestStreak: number;
 	totalSolves: number;
@@ -93,6 +94,7 @@ export interface LeagueMemberStats {
 	longestStreak: number;
 	attempts: number;
 	averageTime: number | null;
+	totalSeconds: number;
 	totalSolves: number;
 }
 
@@ -107,6 +109,7 @@ export interface LeagueHeadlineStats {
 	mostWins: HeadlineStat | null;
 	longestStreak: HeadlineStat | null;
 	longestWinStreak: HeadlineStat | null;
+	lowestTotal: HeadlineStat | null;
 	ties: number;
 }
 

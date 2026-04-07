@@ -1,7 +1,7 @@
 ---
-version: 0.1.2
+version: 0.1.4
 createdAt: 2026-03-31
-updatedAt: 2026-04-06
+updatedAt: 2026-04-07
 ---
 
 # Product
@@ -54,16 +54,22 @@ If automatic detection fails, extension shows a notification bar on the NYT page
   - Invite section (owner only): invite code with copy-to-clipboard button.
 - **Add another league** section at the bottom (create or join).
 
-### Personal stats view **(TBD)**
-- Accessible from personal score card.
-- Browse personal solve history, filterable by date range.
+### Personal stats view
+- Accessible via "Your stats" link in personal score card.
+- Stat grid: fastest time, average time, total time, current streak, best streak, total solves.
+- Chart.js line chart showing solve times over time.
+- Top 10 fastest times table with links to puzzles.
+- Financial-style time range bar: 1W, 1M, 6M, Year, Max. Year mode includes a year picker dropdown. Default: current year.
+- Metric picker for future multi-metric games (NYT Mini: "First Solve" only).
 - All data from local cache — loads instantly.
 
-### League stats view **(TBD)**
-- Accessible from league card.
-- Stats: fastest/slowest/average/median times, wins, win streaks, solve streaks per member.
-- Filterable by time range: week, month, year-so-far, 1 year, all-time.
-- Defaults to past 7 days.
+### League stats view
+- Accessible via "League stats" link in each league card.
+- Multi-user line chart (one line per member).
+- Headline stat grid with member nicknames: fastest time, most wins, best streak, win streak, total time, ties.
+- Sortable per-member table: player, fastest, wins, streak, attempts, avg, total time, solves.
+- Same time range bar and year picker as personal stats. Default: current year.
+- Wins only count on days where 2+ members submitted solves.
 
 ## What gets recorded
 

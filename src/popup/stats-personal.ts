@@ -1,7 +1,7 @@
 import type { Solve, TimeRange, PersonalStats } from '@shared/types';
-import { GAME_CONFIG, TIME_RANGE_OPTIONS } from '@shared/constants';
+import { GAME_CONFIG, TIME_RANGE_BUTTONS } from '@shared/constants';
 import { formatTime } from '@shared/format';
-import { computePersonalStats, getDateRange, filterSolvesByRange } from '@shared/stats';
+import { computePersonalStats, getDateRange, filterSolvesByRange, getAvailableYears } from '@shared/stats';
 import { renderSolveChart, CHART_COLORS } from './chart';
 import type { Chart } from 'chart.js';
 
@@ -20,9 +20,11 @@ export function createPersonalStatsView(
 	opts: PersonalStatsOptions,
 ): { destroy: () => void } {
 	let chart: Chart | null = null;
-	let currentRange: TimeRange = '7d';
+	let currentRange: TimeRange = 'year';
+	let selectedYear: number = new Date().getFullYear();
 
 	const config = GAME_CONFIG[opts.game];
+	const availableYears = getAvailableYears(opts.allSolves);
 	const escHtml = (s: string) => {
 		const d = document.createElement('div');
 		d.textContent = s;
@@ -48,11 +50,16 @@ export function createPersonalStatsView(
 					`<option value="${m.key}">${escHtml(m.label)}</option>`
 				).join('')}
 			</select>
-			<select class="stats-range-picker" id="stats-range-picker">
-				${TIME_RANGE_OPTIONS.map((o) =>
-					`<option value="${o.value}" ${o.value === '7d' ? 'selected' : ''}>${o.label}</option>`
+			<select class="stats-year-picker" id="stats-year-picker">
+				${availableYears.map((y) =>
+					`<option value="${y}" ${y === selectedYear ? 'selected' : ''}>${y}</option>`
 				).join('')}
 			</select>
+		</div>
+		<div class="range-bar" id="stats-range-bar">
+			${TIME_RANGE_BUTTONS.map((b) =>
+				`<button class="range-btn${b.value === 'year' ? ' active' : ''}" data-range="${b.value}">${b.label}</button>`
+			).join('')}
 		</div>
 		<div class="stats-chart-container">
 			<canvas id="stats-chart"></canvas>
@@ -69,17 +76,39 @@ export function createPersonalStatsView(
 		gamePicker.addEventListener('change', () => opts.onGameChange(gamePicker.value));
 	}
 
-	container.querySelector('#stats-range-picker')!.addEventListener('change', (e) => {
-		currentRange = (e.target as HTMLSelectElement).value as TimeRange;
+	const yearPicker = container.querySelector('#stats-year-picker') as HTMLSelectElement;
+
+	function updateYearPickerState(): void {
+		yearPicker.disabled = currentRange !== 'year';
+	}
+	updateYearPickerState();
+
+	container.querySelectorAll('#stats-range-bar .range-btn').forEach((btn) => {
+		btn.addEventListener('click', () => {
+			const range = (btn as HTMLElement).dataset.range as TimeRange;
+			currentRange = range;
+			container.querySelectorAll('#stats-range-bar .range-btn').forEach((b) => b.classList.remove('active'));
+			btn.classList.add('active');
+			if (range === 'year') {
+				selectedYear = new Date().getFullYear();
+				yearPicker.value = String(selectedYear);
+			}
+			updateYearPickerState();
+			refresh();
+		});
+	});
+
+	yearPicker.addEventListener('change', () => {
+		selectedYear = parseInt(yearPicker.value, 10);
 		refresh();
 	});
 
 	function refresh(): void {
-		const range = getDateRange(currentRange);
+		const range = getDateRange(currentRange, currentRange === 'year' ? selectedYear : undefined);
 		const filtered = filterSolvesByRange(opts.allSolves, range.from, range.to);
 		const stats = computePersonalStats(filtered);
 
-		console.log('[PSL] PersonalStats:', { game: opts.game, range: currentRange, stats });
+		console.log('[PSL] PersonalStats:', { game: opts.game, range: currentRange, year: selectedYear, stats });
 
 		renderStatGrid(stats);
 		renderChart(filtered);
@@ -91,9 +120,10 @@ export function createPersonalStatsView(
 		grid.innerHTML = `
 			<div class="stat-card"><div class="stat-value">${stats.fastestTime !== null ? formatTime(stats.fastestTime) : '—'}</div><div class="stat-label">Fastest</div></div>
 			<div class="stat-card"><div class="stat-value">${stats.averageTime !== null ? formatTime(stats.averageTime) : '—'}</div><div class="stat-label">Average</div></div>
+			<div class="stat-card"><div class="stat-value">${stats.totalSeconds > 0 ? formatTime(stats.totalSeconds) : '—'}</div><div class="stat-label">Total Time</div></div>
 			<div class="stat-card"><div class="stat-value">${stats.currentStreak}<span class="stat-unit">d</span></div><div class="stat-label">Streak</div></div>
 			<div class="stat-card"><div class="stat-value">${stats.longestStreak}<span class="stat-unit">d</span></div><div class="stat-label">Best Streak</div></div>
-			<div class="stat-card"><div class="stat-value">${stats.totalSolves}</div><div class="stat-label">Total</div></div>
+			<div class="stat-card"><div class="stat-value">${stats.totalSolves}</div><div class="stat-label">Solves</div></div>
 		`;
 	}
 
